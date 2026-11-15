@@ -17,13 +17,11 @@ Windows 10/11 64 位电脑：双击「启动游戏.cmd」。不需要安装 Godo
 
 ## 从 Git 仓库获取后（新成员必读）
 
-因 GitHub 单文件 100MB 限制，仓库**不含** `runtime/Godot.exe`（约 172MB 的便携引擎）。补齐步骤：
+仓库自带 `runtime/Godot.exe.zip`（82MB 的引擎压缩包，因 GitHub 单文件 100MB 限制以压缩形式存放）。**不需要手动下载引擎**：
 
-1. 下载 Godot 4.7.2 stable 的 Windows x64 标准版（zip 便携版即可）。
-2. 把解压出的 `Godot.exe` 放到 `runtime/Godot.exe`。
-3. 双击「启动游戏.cmd」运行游戏——用的是仓库内自带的 `runtime/Roomshift.pck`，不依赖引擎重新导入。
-4. 要改代码就双击「打开编辑器.cmd」打开工程；首次打开 Godot 会自动重新导入 `assets/` 下的图片，稍等即可。
-5. 改完源码双击「重新打包.cmd」更新 pck，再把代码一起提交。
+1. clone 或下载解压后，双击「启动游戏.cmd」——首次运行会自动把压缩包解压成 `runtime/Godot.exe`（约半分钟），然后直接进游戏。
+2. 「打开编辑器.cmd」和「重新打包.cmd」也有同样的自动解压逻辑。
+3. 修改源码后双击「重新打包.cmd」更新 pck，再把代码一起提交。
 
 提交记录请写明本周改动内容和验证结果（如 `tests/verify.gd` 是否通过），方便组内追溯。
 

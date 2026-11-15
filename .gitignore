@@ -1,8 +1,8 @@
 # Godot 导入缓存（打开编辑器时自动重新生成）
 .godot/
 
-# 便携引擎本体：172MB，超过 GitHub 单文件 100MB 限制，不入库
-# 新成员按 README「从 Git 仓库获取后」一节自行下载放入
+# 引擎本体不入库（172MB），但压缩包入库（82MB，低于 GitHub 100MB 限制）
+# 新成员无需手动下载：三个 .cmd 启动脚本会在首次运行时自动解压 Godot.exe.zip
 runtime/Godot.exe
 
 # 运行期临时文件
