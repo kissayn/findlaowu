@@ -1,0 +1,243 @@
+class_name RSRoomTile
+extends Button
+
+signal activated(room_id: int, slide_only: bool)
+
+var room_id := 0
+var ports := 0
+var is_goal := false
+var stamp_index := -1
+var collected := false
+var occupied := false
+var action_kind := ""
+var can_walk := false
+var can_slide := false
+var slide_button: Button
+var _dragged := false
+var arrow := Vector2.ZERO
+var hinted := false
+var hint_pulse := 0.0
+var ink := RSPalette.INK
+var muted := RSPalette.MUTED
+var font: Font
+const NAMES := ["井口", "干渠", "三岔口", "涵洞", "回水弯", "滤网间", "旧泵房", "深处"]
+
+func _ready() -> void:
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	mouse_entered.connect(queue_redraw)
+	mouse_exited.connect(queue_redraw)
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
+	button_down.connect(queue_redraw)
+	button_up.connect(queue_redraw)
+	pressed.connect(func():
+		if not _dragged:
+			activated.emit(room_id, false)
+	)
+	slide_button = Button.new()
+	slide_button.size = Vector2(44,44)
+	slide_button.position = size*0.5+Vector2(28,0)-Vector2(22,22)
+	slide_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	slide_button.tooltip_text = "把这个房间搬进空位，也可以直接拖动房间。"
+	slide_button.add_theme_font_override("font",font)
+	slide_button.add_theme_font_size_override("font_size",25)
+	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		slide_button.add_theme_color_override(key,RSPalette.GREEN)
+	slide_button.add_theme_stylebox_override("normal",RSPalette.box(Color("fffdf7"),22,RSPalette.GREEN,2))
+	slide_button.add_theme_stylebox_override("hover",RSPalette.box(RSPalette.LIGHT_GREEN,22,RSPalette.GREEN,2))
+	slide_button.add_theme_stylebox_override("pressed",RSPalette.box(Color("cad8be"),22,RSPalette.GREEN,2))
+	slide_button.add_theme_stylebox_override("focus",RSPalette.box(Color.TRANSPARENT,22,RSPalette.CLAY,3))
+	slide_button.pressed.connect(func(): activated.emit(room_id,true))
+	add_child(slide_button)
+
+func update_actions() -> void:
+	if slide_button:
+		slide_button.visible = can_walk and can_slide
+		if can_slide:
+			slide_button.text = "→" if arrow.x > 0.5 else "←" if arrow.x < -0.5 else "↓" if arrow.y > 0.5 else "↑"
+		var badge_color := RSPalette.CLAY if hinted and action_kind=="slide" else RSPalette.GREEN
+		slide_button.add_theme_stylebox_override("normal",RSPalette.box(Color("fffdf7"),22,badge_color,2))
+		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+			slide_button.add_theme_color_override(key,badge_color)
+	queue_redraw()
+
+func _get_drag_data(_at_position: Vector2) -> Variant:
+	if not can_slide:
+		return null
+	_dragged = true
+	var preview := Panel.new()
+	preview.position = -size*0.5
+	preview.size = size
+	preview.modulate.a = 0.88
+	preview.add_theme_stylebox_override("panel",RSPalette.box(RSPalette.TILE,14,RSPalette.GREEN,2))
+	var caption := Label.new()
+	caption.text = NAMES[room_id]+"\n搬到空位"
+	caption.add_theme_font_override("font",font)
+	caption.add_theme_font_size_override("font_size",20)
+	caption.add_theme_color_override("font_color",RSPalette.GREEN)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	preview.add_child(caption)
+	var preview_root := Control.new()
+	preview_root.add_child(preview)
+	set_drag_preview(preview_root)
+	return {"type":"roomshift_room","room_id":room_id}
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		call_deferred("_reset_drag")
+
+func _reset_drag() -> void:
+	_dragged = false
+
+func _draw() -> void:
+	var r := Rect2(Vector2.ZERO, size)
+	var shadow := RSPalette.box(Color(0.23, 0.28, 0.2, 0.12), 14)
+	draw_style_box(shadow, Rect2(Vector2(0, 6), size))
+	var base := RSPalette.TILE
+	if is_goal:
+		base = Color("e6eadc")
+	elif stamp_index >= 0:
+		base = Color("f4eadb")
+	if is_hovered() and action_kind != "":
+		base = base.lightened(0.035)
+	if is_pressed():
+		base = base.darkened(0.035)
+	var border := Color("b8c4ad") if occupied else Color("d3d1c3")
+	if action_kind != "":
+		border = Color("809a75")
+	if hinted:
+		border = RSPalette.CLAY
+	draw_style_box(RSPalette.box(base, 14, border, 3 if hinted or occupied else 1), r)
+	var center := size * 0.5
+	# The routes are a miniature architectural floor plan, not abstract lines.
+	for d in 4:
+		if ports & RSModel.BITS[d]:
+			var end := center + Vector2(RSModel.DIRS[d]) * (size.x * 0.5 - 3)
+			draw_line(center, end, RSPalette.PATH, 27, true)
+			draw_line(center, end, Color(0.64, 0.64, 0.56, 0.20), 1.0, true)
+	draw_circle(center, 19, RSPalette.PATH)
+	# Wall segments leave a real opening at every traversable door.
+	var inset := 10.0
+	var half := size.x * 0.5
+	var wall_col := Color("a8ad9d")
+	for d in 4:
+		var a: Vector2
+		var b: Vector2
+		match d:
+			0: a = Vector2(inset, inset); b = Vector2(size.x-inset, inset)
+			1: a = Vector2(size.x-inset, inset); b = Vector2(size.x-inset, size.y-inset)
+			2: a = Vector2(inset, size.y-inset); b = Vector2(size.x-inset, size.y-inset)
+			3: a = Vector2(inset, inset); b = Vector2(inset, size.y-inset)
+		if ports & RSModel.BITS[d]:
+			var mid := (a+b)*0.5
+			var tangent := (b-a).normalized()
+			draw_line(a, mid-tangent*18, wall_col, 2, true)
+			draw_line(mid+tangent*18, b, wall_col, 2, true)
+			var door := center + Vector2(RSModel.DIRS[d]) * (half-inset)
+			draw_line(door-tangent*14, door+tangent*14, Color("638169") if can_walk else Color("b7bcaa"), 4, true)
+		else:
+			draw_line(a, b, wall_col, 2, true)
+	_draw_furniture()
+	if font:
+		draw_string(font, Vector2(22, 32), "%02d" % (room_id+1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("737d70"))
+		draw_string(font, Vector2(size.x-64, size.y-22), NAMES[room_id], HORIZONTAL_ALIGNMENT_CENTER, 48, 13, ink)
+	if is_goal:
+		_draw_paw(Vector2(size.x-36, 36), RSPalette.GREEN)
+	if stamp_index >= 0:
+		var p := Vector2(size.x-36, 36)
+		for i in 6:
+			var angle := TAU*i/6.0
+			draw_circle(p+Vector2(cos(angle),sin(angle))*6.5, 4.4, RSPalette.GREEN if collected else RSPalette.CLAY)
+		draw_circle(p, 3, base)
+		if collected:
+			draw_line(p+Vector2(-5,0), p+Vector2(-1,4), base, 2, true)
+			draw_line(p+Vector2(-1,4), p+Vector2(6,-5), base, 2, true)
+	if action_kind != "":
+		var badge := center
+		if can_walk and can_slide:
+			badge.x -= 28
+		if occupied:
+			badge += Vector2(30, -30)
+		var color := RSPalette.CLAY if hinted and (action_kind=="walk" or not can_walk) else RSPalette.GREEN
+		if not can_walk:
+			draw_circle(badge, 20, Color("fffdf7"))
+			draw_arc(badge, 20, 0, TAU, 32, color, 1.5, true)
+			_draw_arrow(badge-arrow*7, arrow, color, 14)
+		else:
+			_draw_walk_badge(badge,color)
+	if has_focus():
+		draw_style_box(RSPalette.box(Color.TRANSPARENT, 14, RSPalette.INK, 2), r.grow(-4))
+
+func _draw_paw(p: Vector2, color: Color) -> void:
+	# A cat's paw marks the room the traveller must reach.
+	draw_set_transform(p+Vector2(0,4), 0, Vector2(1.0,0.82))
+	draw_circle(Vector2.ZERO, 7.5, color)
+	draw_set_transform(Vector2.ZERO)
+	for i in 4:
+		var angle := -PI*0.5 + (i-1.5)*0.6
+		draw_circle(p+Vector2(cos(angle),sin(angle))*9.5, 3.0, color)
+
+func _draw_arrow(p: Vector2, direction: Vector2, col: Color, length: float) -> void:
+	var end := p+direction*length
+	var tangent := Vector2(-direction.y, direction.x)
+	draw_line(p, end, col, 2, true)
+	draw_line(end, end-direction*5+tangent*5, col, 2, true)
+	draw_line(end, end-direction*5-tangent*5, col, 2, true)
+
+func _draw_walk_badge(center: Vector2, color: Color) -> void:
+	# Large contrasting shoe soles read as footsteps even at the smallest window size.
+	draw_circle(center+Vector2(0,3),24,Color(0.15,0.24,0.17,0.16))
+	draw_circle(center,26,Color("fffdf7"))
+	draw_circle(center,23,color.lightened(0.07) if is_hovered() else color)
+	_draw_shoe_print(center+Vector2(-7,-3),-0.22)
+	_draw_shoe_print(center+Vector2(7,3),0.22)
+	if font:
+		draw_style_box(RSPalette.box(Color("fffdf7"),5),Rect2(center+Vector2(-22,28),Vector2(44,20)))
+		draw_string(font,center+Vector2(-22,43),"走这里",HORIZONTAL_ALIGNMENT_CENTER,44,12,color)
+
+func _draw_shoe_print(origin: Vector2, angle: float) -> void:
+	var sole := PackedVector2Array([
+		Vector2(-4,-10),Vector2(-1,-12),Vector2(2,-11),Vector2(4,-8),
+		Vector2(4,-3),Vector2(2,2),Vector2(-1,3),Vector2(-4,0),Vector2(-5,-5),
+	])
+	var transformed := PackedVector2Array()
+	for point in sole:
+		transformed.append(origin+point.rotated(angle))
+	draw_colored_polygon(transformed,Color("fffdf7"))
+	draw_set_transform(origin+Vector2(-0.3,7).rotated(angle),angle)
+	draw_style_box(RSPalette.box(Color("fffdf7"),2),Rect2(-3.8,-2.8,7.6,5.6))
+	draw_set_transform(Vector2.ZERO)
+
+func _draw_furniture() -> void:
+	var furniture := Color("c7c9b4")
+	var edge := Color("979f8a")
+	var pos := Vector2(28, size.y-55)
+	match room_id % 4:
+		0:
+			draw_style_box(RSPalette.box(Color("d6b69d"), 4), Rect2(pos, Vector2(32,20)))
+			draw_line(pos+Vector2(5,6),pos+Vector2(27,6),Color("a6856b"),1,true)
+			draw_line(pos+Vector2(5,13),pos+Vector2(27,13),Color("a6856b"),1,true)
+		1:
+			draw_style_box(RSPalette.box(furniture, 3, edge), Rect2(pos, Vector2(34,18)))
+			for i in 5:
+				draw_line(pos+Vector2(6+i*5,3),pos+Vector2(6+i*5,15),edge,2,true)
+		2:
+			draw_circle(pos+Vector2(14,9),13,furniture)
+			draw_arc(pos+Vector2(14,9),13,0,TAU,24,edge,1,true)
+			draw_circle(pos+Vector2(13,8),4,Color("fff9e9"))
+		_:
+			draw_style_box(RSPalette.box(Color("d9bf9a"), 2), Rect2(pos+Vector2(6,11),Vector2(16,12)))
+			draw_line(pos+Vector2(14,13),pos+Vector2(14,-6),edge,2,true)
+			draw_ellipse_leaf(pos+Vector2(8,4), furniture)
+			draw_ellipse_leaf(pos+Vector2(19,-2), edge)
+
+func draw_ellipse_leaf(p: Vector2, color: Color) -> void:
+	draw_set_transform(p, -0.5, Vector2(1.35,0.7))
+	draw_circle(Vector2.ZERO,7,color)
+	draw_set_transform(Vector2.ZERO)
