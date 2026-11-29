@@ -1,16 +1,16 @@
 class_name RSPalette
 extends RefCounted
 
-const PAPER := Color("f3f0e7")
-const INK := Color("293f36")
-const MUTED := Color("697468")
-const LINE := Color("d3d4c7")
-const GREEN := Color("38634f")
-const LIGHT_GREEN := Color("e1e8d8")
+const PAPER := Color("eaf3f9")
+const INK := Color("2a4055")
+const MUTED := Color("6b8397")
+const LINE := Color("c6d8e4")
+const GREEN := Color("3a7298")
+const LIGHT_GREEN := Color("d9eaf4")
 const CLAY := Color("ae583c")
 const GOLD := Color("b58435")
-const TILE := Color("fcfaf4")
-const PATH := Color("e8e4d7")
+const TILE := Color("f3f9fd")
+const PATH := Color("dcebf3")
 
 static func box(color: Color, radius: int = 12, border: Color = Color.TRANSPARENT, width: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()

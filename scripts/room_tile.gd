@@ -7,6 +7,7 @@ var room_id := 0
 var ports := 0
 var is_goal := false
 var stamp_index := -1
+var stamp_item := ""
 var collected := false
 var occupied := false
 var action_kind := ""
@@ -21,6 +22,14 @@ var ink := RSPalette.INK
 var muted := RSPalette.MUTED
 var font: Font
 const NAMES := ["井口", "干渠", "三岔口", "涵洞", "回水弯", "滤网间", "旧泵房", "深处"]
+const ITEM_NAMES := {"bell":"铃铛","fur":"猫毛","strip":"猫条","collar":"项圈","paw":"爪印"}
+static var _box_cache: Dictionary = {}
+
+static func _cached_box(color: Color, radius: int = 12, border: Color = Color.TRANSPARENT, width: int = 1) -> StyleBoxFlat:
+	var key := "%s|%d|%s|%d" % [color.to_html(true), radius, border.to_html(true), width]
+	if not _box_cache.has(key):
+		_box_cache[key] = RSPalette.box(color, radius, border, width)
+	return _box_cache[key]
 
 func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -47,10 +56,10 @@ func _ready() -> void:
 	slide_button.add_theme_font_size_override("font_size",25)
 	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 		slide_button.add_theme_color_override(key,RSPalette.GREEN)
-	slide_button.add_theme_stylebox_override("normal",RSPalette.box(Color("fffdf7"),22,RSPalette.GREEN,2))
-	slide_button.add_theme_stylebox_override("hover",RSPalette.box(RSPalette.LIGHT_GREEN,22,RSPalette.GREEN,2))
-	slide_button.add_theme_stylebox_override("pressed",RSPalette.box(Color("cad8be"),22,RSPalette.GREEN,2))
-	slide_button.add_theme_stylebox_override("focus",RSPalette.box(Color.TRANSPARENT,22,RSPalette.CLAY,3))
+	slide_button.add_theme_stylebox_override("normal",_cached_box(Color("f5fbfe"),22,RSPalette.GREEN,2))
+	slide_button.add_theme_stylebox_override("hover",_cached_box(RSPalette.LIGHT_GREEN,22,RSPalette.GREEN,2))
+	slide_button.add_theme_stylebox_override("pressed",_cached_box(Color("c3dceb"),22,RSPalette.GREEN,2))
+	slide_button.add_theme_stylebox_override("focus",_cached_box(Color.TRANSPARENT,22,RSPalette.CLAY,3))
 	slide_button.pressed.connect(func(): activated.emit(room_id,true))
 	add_child(slide_button)
 
@@ -60,7 +69,7 @@ func update_actions() -> void:
 		if can_slide:
 			slide_button.text = "→" if arrow.x > 0.5 else "←" if arrow.x < -0.5 else "↓" if arrow.y > 0.5 else "↑"
 		var badge_color := RSPalette.CLAY if hinted and action_kind=="slide" else RSPalette.GREEN
-		slide_button.add_theme_stylebox_override("normal",RSPalette.box(Color("fffdf7"),22,badge_color,2))
+		slide_button.add_theme_stylebox_override("normal",_cached_box(Color("f5fbfe"),22,badge_color,2))
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 			slide_button.add_theme_color_override(key,badge_color)
 	queue_redraw()
@@ -73,7 +82,7 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 	preview.position = -size*0.5
 	preview.size = size
 	preview.modulate.a = 0.88
-	preview.add_theme_stylebox_override("panel",RSPalette.box(RSPalette.TILE,14,RSPalette.GREEN,2))
+	preview.add_theme_stylebox_override("panel",_cached_box(RSPalette.TILE,14,RSPalette.GREEN,2))
 	var caption := Label.new()
 	caption.text = NAMES[room_id]+"\n搬到空位"
 	caption.add_theme_font_override("font",font)
@@ -97,35 +106,35 @@ func _reset_drag() -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	var shadow := RSPalette.box(Color(0.23, 0.28, 0.2, 0.12), 14)
+	var shadow := _cached_box(Color(0.18, 0.26, 0.34, 0.13), 14)
 	draw_style_box(shadow, Rect2(Vector2(0, 6), size))
 	var base := RSPalette.TILE
 	if is_goal:
-		base = Color("e6eadc")
+		base = Color("dfeef6")
 	elif stamp_index >= 0:
 		base = Color("f4eadb")
 	if is_hovered() and action_kind != "":
 		base = base.lightened(0.035)
 	if is_pressed():
 		base = base.darkened(0.035)
-	var border := Color("b8c4ad") if occupied else Color("d3d1c3")
+	var border := Color("a9c8da") if occupied else Color("c9dde8")
 	if action_kind != "":
-		border = Color("809a75")
+		border = Color("6da3c1")
 	if hinted:
 		border = RSPalette.CLAY
-	draw_style_box(RSPalette.box(base, 14, border, 3 if hinted or occupied else 1), r)
+	draw_style_box(_cached_box(base, 14, border, 3 if hinted or occupied else 1), r)
 	var center := size * 0.5
 	# The routes are a miniature architectural floor plan, not abstract lines.
 	for d in 4:
 		if ports & RSModel.BITS[d]:
 			var end := center + Vector2(RSModel.DIRS[d]) * (size.x * 0.5 - 3)
 			draw_line(center, end, RSPalette.PATH, 27, true)
-			draw_line(center, end, Color(0.64, 0.64, 0.56, 0.20), 1.0, true)
+			draw_line(center, end, Color(0.55, 0.68, 0.78, 0.20), 1.0, true)
 	draw_circle(center, 19, RSPalette.PATH)
 	# Wall segments leave a real opening at every traversable door.
 	var inset := 10.0
 	var half := size.x * 0.5
-	var wall_col := Color("a8ad9d")
+	var wall_col := Color("a8b9c5")
 	for d in 4:
 		var a: Vector2
 		var b: Vector2
@@ -140,24 +149,17 @@ func _draw() -> void:
 			draw_line(a, mid-tangent*18, wall_col, 2, true)
 			draw_line(mid+tangent*18, b, wall_col, 2, true)
 			var door := center + Vector2(RSModel.DIRS[d]) * (half-inset)
-			draw_line(door-tangent*14, door+tangent*14, Color("638169") if can_walk else Color("b7bcaa"), 4, true)
+			draw_line(door-tangent*14, door+tangent*14, Color("4d8aad") if can_walk else Color("b8cbd8"), 4, true)
 		else:
 			draw_line(a, b, wall_col, 2, true)
 	_draw_furniture()
 	if font:
-		draw_string(font, Vector2(22, 32), "%02d" % (room_id+1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("737d70"))
+		draw_string(font, Vector2(22, 32), "%02d" % (room_id+1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("6d8799"))
 		draw_string(font, Vector2(size.x-64, size.y-22), NAMES[room_id], HORIZONTAL_ALIGNMENT_CENTER, 48, 13, ink)
 	if is_goal:
 		_draw_paw(Vector2(size.x-36, 36), RSPalette.GREEN)
 	if stamp_index >= 0:
-		var p := Vector2(size.x-36, 36)
-		for i in 6:
-			var angle := TAU*i/6.0
-			draw_circle(p+Vector2(cos(angle),sin(angle))*6.5, 4.4, RSPalette.GREEN if collected else RSPalette.CLAY)
-		draw_circle(p, 3, base)
-		if collected:
-			draw_line(p+Vector2(-5,0), p+Vector2(-1,4), base, 2, true)
-			draw_line(p+Vector2(-1,4), p+Vector2(6,-5), base, 2, true)
+		_draw_stamp_item(Vector2(size.x-36, 36), base)
 	if action_kind != "":
 		var badge := center
 		if can_walk and can_slide:
@@ -166,13 +168,13 @@ func _draw() -> void:
 			badge += Vector2(30, -30)
 		var color := RSPalette.CLAY if hinted and (action_kind=="walk" or not can_walk) else RSPalette.GREEN
 		if not can_walk:
-			draw_circle(badge, 20, Color("fffdf7"))
+			draw_circle(badge, 20, Color("f5fbfe"))
 			draw_arc(badge, 20, 0, TAU, 32, color, 1.5, true)
 			_draw_arrow(badge-arrow*7, arrow, color, 14)
 		else:
 			_draw_walk_badge(badge,color)
 	if has_focus():
-		draw_style_box(RSPalette.box(Color.TRANSPARENT, 14, RSPalette.INK, 2), r.grow(-4))
+		draw_style_box(_cached_box(Color.TRANSPARENT, 14, RSPalette.INK, 2), r.grow(-4))
 
 func _draw_paw(p: Vector2, color: Color) -> void:
 	# A cat's paw marks the room the traveller must reach.
@@ -183,6 +185,40 @@ func _draw_paw(p: Vector2, color: Color) -> void:
 		var angle := -PI*0.5 + (i-1.5)*0.6
 		draw_circle(p+Vector2(cos(angle),sin(angle))*9.5, 3.0, color)
 
+## 收集道具的小图标：未收集为暖橘色，收齐后变绿并打勾。
+func _draw_stamp_item(p: Vector2, base: Color) -> void:
+	var color := RSPalette.GREEN if collected else RSPalette.CLAY
+	match stamp_item:
+		"bell":
+			draw_arc(p+Vector2(0,-10),3,PI,TAU,12,color,2)
+			draw_circle(p+Vector2(0,0),8,color)
+			draw_style_box(_cached_box(color,1),Rect2(p+Vector2(-10,6),Vector2(20,4)))
+			draw_circle(p+Vector2(0,13),2.5,color)
+		"fur":
+			for i in 3:
+				var pts := PackedVector2Array()
+				for t in 6:
+					pts.append(p+Vector2(-6+i*6+sin(t*1.5)*1.6,8-t*3.0))
+				draw_polyline(pts,color,2,true)
+		"strip":
+			draw_set_transform(p,-0.35,Vector2.ONE)
+			draw_style_box(_cached_box(color,4),Rect2(-13,-4,26,8))
+			draw_circle(Vector2(13,-2),3,base)
+			draw_circle(Vector2(11,2),2.4,base)
+			draw_set_transform(Vector2.ZERO)
+		"collar":
+			var strap := PackedVector2Array([p+Vector2(-11,6),p+Vector2(2,-8),p+Vector2(8,-2),p+Vector2(-5,12)])
+			draw_colored_polygon(strap,color)
+			draw_circle(p+Vector2(0,-1),2.2,base)
+			draw_circle(p+Vector2(-5,5),2.2,base)
+			draw_line(p+Vector2(-11,6),p+Vector2(-16,11),color,1.5,true)
+			draw_line(p+Vector2(-14,4),p+Vector2(-17,8),color,1.5,true)
+		_:
+			_draw_paw(p, color)
+	if collected:
+		draw_line(p+Vector2(-11,8),p+Vector2(-6,13),base,2.5,true)
+		draw_line(p+Vector2(-6,13),p+Vector2(9,-7),base,2.5,true)
+
 func _draw_arrow(p: Vector2, direction: Vector2, col: Color, length: float) -> void:
 	var end := p+direction*length
 	var tangent := Vector2(-direction.y, direction.x)
@@ -192,13 +228,13 @@ func _draw_arrow(p: Vector2, direction: Vector2, col: Color, length: float) -> v
 
 func _draw_walk_badge(center: Vector2, color: Color) -> void:
 	# Large contrasting shoe soles read as footsteps even at the smallest window size.
-	draw_circle(center+Vector2(0,3),24,Color(0.15,0.24,0.17,0.16))
-	draw_circle(center,26,Color("fffdf7"))
+	draw_circle(center+Vector2(0,3),24,Color(0.12,0.20,0.30,0.16))
+	draw_circle(center,26,Color("f5fbfe"))
 	draw_circle(center,23,color.lightened(0.07) if is_hovered() else color)
 	_draw_shoe_print(center+Vector2(-7,-3),-0.22)
 	_draw_shoe_print(center+Vector2(7,3),0.22)
 	if font:
-		draw_style_box(RSPalette.box(Color("fffdf7"),5),Rect2(center+Vector2(-22,28),Vector2(44,20)))
+		draw_style_box(_cached_box(Color("f5fbfe"),5),Rect2(center+Vector2(-22,28),Vector2(44,20)))
 		draw_string(font,center+Vector2(-22,43),"走这里",HORIZONTAL_ALIGNMENT_CENTER,44,12,color)
 
 func _draw_shoe_print(origin: Vector2, angle: float) -> void:
@@ -209,9 +245,9 @@ func _draw_shoe_print(origin: Vector2, angle: float) -> void:
 	var transformed := PackedVector2Array()
 	for point in sole:
 		transformed.append(origin+point.rotated(angle))
-	draw_colored_polygon(transformed,Color("fffdf7"))
+	draw_colored_polygon(transformed,Color("f5fbfe"))
 	draw_set_transform(origin+Vector2(-0.3,7).rotated(angle),angle)
-	draw_style_box(RSPalette.box(Color("fffdf7"),2),Rect2(-3.8,-2.8,7.6,5.6))
+	draw_style_box(_cached_box(Color("f5fbfe"),2),Rect2(-3.8,-2.8,7.6,5.6))
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_furniture() -> void:
@@ -220,11 +256,11 @@ func _draw_furniture() -> void:
 	var pos := Vector2(28, size.y-55)
 	match room_id % 4:
 		0:
-			draw_style_box(RSPalette.box(Color("d6b69d"), 4), Rect2(pos, Vector2(32,20)))
+			draw_style_box(_cached_box(Color("d6b69d"), 4), Rect2(pos, Vector2(32,20)))
 			draw_line(pos+Vector2(5,6),pos+Vector2(27,6),Color("a6856b"),1,true)
 			draw_line(pos+Vector2(5,13),pos+Vector2(27,13),Color("a6856b"),1,true)
 		1:
-			draw_style_box(RSPalette.box(furniture, 3, edge), Rect2(pos, Vector2(34,18)))
+			draw_style_box(_cached_box(furniture, 3, edge), Rect2(pos, Vector2(34,18)))
 			for i in 5:
 				draw_line(pos+Vector2(6+i*5,3),pos+Vector2(6+i*5,15),edge,2,true)
 		2:
@@ -232,7 +268,7 @@ func _draw_furniture() -> void:
 			draw_arc(pos+Vector2(14,9),13,0,TAU,24,edge,1,true)
 			draw_circle(pos+Vector2(13,8),4,Color("fff9e9"))
 		_:
-			draw_style_box(RSPalette.box(Color("d9bf9a"), 2), Rect2(pos+Vector2(6,11),Vector2(16,12)))
+			draw_style_box(_cached_box(Color("d9bf9a"), 2), Rect2(pos+Vector2(6,11),Vector2(16,12)))
 			draw_line(pos+Vector2(14,13),pos+Vector2(14,-6),edge,2,true)
 			draw_ellipse_leaf(pos+Vector2(8,4), furniture)
 			draw_ellipse_leaf(pos+Vector2(19,-2), edge)

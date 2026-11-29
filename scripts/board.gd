@@ -17,6 +17,13 @@ var tweens: Array[Tween] = []
 var avatar: Avatar
 var gap := 0
 var drop_zone: GapDrop
+static var _box_cache: Dictionary = {}
+
+static func _cached_box(color: Color, radius: int = 12, border: Color = Color.TRANSPARENT, width: int = 1) -> StyleBoxFlat:
+	var key := "%s|%d|%s|%d" % [color.to_html(true), radius, border.to_html(true), width]
+	if not _box_cache.has(key):
+		_box_cache[key] = RSPalette.box(color, radius, border, width)
+	return _box_cache[key]
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -31,6 +38,9 @@ func _ready() -> void:
 
 func cell_pos(index: int) -> Vector2:
 	return ORIGIN + Vector2(index%3, index/3) * STEP
+
+func cell_rect(index: int) -> Rect2:
+	return Rect2(cell_pos(index), Vector2(TILE_SIZE, TILE_SIZE))
 
 func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, reset_avatar: bool = false) -> void:
 	level = p_level
@@ -65,6 +75,7 @@ func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, 
 		tile.ports = level["ports"][room_id]
 		tile.is_goal = room_id == level["goal"]
 		tile.stamp_index = level.get("stamps", []).find(room_id)
+		tile.stamp_item = level.get("stamp_item","")
 		tile.collected = (int(state["stamps"]) & RSModel.stamp_bit(level, room_id)) != 0
 		tile.occupied = index == state["player"]
 		tile.hinted = hinted_room == room_id
@@ -105,19 +116,19 @@ func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, 
 	queue_redraw()
 
 func _draw() -> void:
-	draw_style_box(RSPalette.box(Color(0.22,0.26,0.18,0.10), 23), Rect2(Vector2(0,10),size))
-	draw_style_box(RSPalette.box(Color("dddccf"), 23, Color("cacbbd")), Rect2(Vector2.ZERO,size))
+	draw_style_box(_cached_box(Color(0.18,0.25,0.32,0.12), 23), Rect2(Vector2(0,10),size))
+	draw_style_box(_cached_box(Color("d8e8f1"), 23, Color("b6cddc")), Rect2(Vector2.ZERO,size))
 	if not state.is_empty():
 		var gap_pos := cell_pos(gap)
-		draw_style_box(RSPalette.box(Color("d4d6c8"), 13,Color("bcc2b0")),Rect2(gap_pos,Vector2(TILE_SIZE,TILE_SIZE)))
+		draw_style_box(_cached_box(Color("d2e4ee"), 13,Color("adc9d9")),Rect2(gap_pos,Vector2(TILE_SIZE,TILE_SIZE)))
 		for i in 7:
 			var y := gap_pos.y+20+i*24
-			draw_line(Vector2(gap_pos.x+18,y),Vector2(gap_pos.x+TILE_SIZE-18,y),Color("c8ccbc"),1,true)
+			draw_line(Vector2(gap_pos.x+18,y),Vector2(gap_pos.x+TILE_SIZE-18,y),Color("c0d6e3"),1,true)
 		var center := gap_pos+Vector2.ONE*TILE_SIZE*0.5
-		draw_line(center+Vector2(-10,0),center+Vector2(10,0),Color("8e9b83"),1.5,true)
-		draw_line(center+Vector2(0,-10),center+Vector2(0,10),Color("8e9b83"),1.5,true)
+		draw_line(center+Vector2(-10,0),center+Vector2(10,0),Color("7fa0b5"),1.5,true)
+		draw_line(center+Vector2(0,-10),center+Vector2(0,10),Color("7fa0b5"),1.5,true)
 		if font:
-			draw_string(font,center+Vector2(-35,38),"空位",HORIZONTAL_ALIGNMENT_CENTER,70,14,Color("63735c"))
+			draw_string(font,center+Vector2(-35,38),"空位",HORIZONTAL_ALIGNMENT_CENTER,70,14,Color("5b7d93"))
 
 class Avatar extends Control:
 	signal settled()

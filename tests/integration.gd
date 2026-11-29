@@ -16,6 +16,9 @@ func _initialize() -> void:
 func run() -> void:
 	game = load("res://Main.tscn").instantiate()
 	game.save_enabled = false
+	# Ending stories now play on fresh completions; mark them seen so the
+	# core interaction checks below exercise the plain win modal.
+	game.outro_seen = {0:1,1:1,2:1,3:1,4:1,5:1,6:1,7:1}
 	root.add_child(game)
 	await process_frame
 	game.motion_on = false
@@ -142,6 +145,21 @@ func run() -> void:
 	game.undo()
 	await create_timer(0.55).timeout
 	check(not game.is_won and game.modal==null,"Undo during final walk prevents a stale win popup")
+	# Ending story: a fresh completion plays the outro first, then the modal.
+	game.outro_seen = {}
+	game.restart()
+	game.load_level(0)
+	game.on_room_pressed(7)
+	game.on_room_pressed(7)
+	await game.board.avatar.settled
+	await process_frame
+	check(game.is_won and game.outro!=null and game.modal==null,"Fresh completion plays the ending story")
+	if game.outro != null:
+		check(game.outro.pages.size()>=1,"Ending story has pages")
+		game.outro.finish()
+		await create_timer(0.8).timeout
+	check(game.modal!=null,"Ending story hands over to the completion modal")
+	game.close_modal()
 	game.queue_free()
 	await process_frame
 	print("Scene integration: %d checks, %d failures"%[checks,failures])
