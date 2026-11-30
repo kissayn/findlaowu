@@ -9,6 +9,14 @@ func check(condition: bool, message: String) -> void:
 		failures += 1
 		printerr("FAIL: ",message)
 
+## Act 1 (3x3) uses exhaustive BFS and asserts exact shortest solutions;
+## act 2 (4x4) uses the guided search and only asserts solvability within
+## the level's reference step count.
+func _make_solver(level: Dictionary) -> Variant:
+	if RSModel.width_of(level) > 3:
+		return RSModel.GreedySolver.new()
+	return RSModel.Solver.new()
+
 func _initialize() -> void:
 	var levels := RSLevels.all()
 	for index in levels.size():
@@ -17,22 +25,30 @@ func _initialize() -> void:
 		var initial_copy := initial.duplicate(true)
 		var sorted: Array = initial["cells"].duplicate()
 		sorted.sort()
-		check(sorted==[-1,0,1,2,3,4,5,6,7],"Room identity and gap in level %d"%index)
+		var expected: Array = [-1]
+		for i in level["ports"].size():
+			expected.append(i)
+		check(sorted==expected,"Room identity and gap in level %d"%index)
 		check(initial["cells"][initial["player"]]>=0,"Player occupies a room")
 		check(not RSModel.won(level,initial),"Level doesn't start solved")
-		var solver := RSModel.Solver.new()
+		var solver: Variant = _make_solver(level)
 		solver.begin(level,initial)
 		while not solver.done:
 			solver.advance(1500)
 		check(solver.found,"Level %d has a solution"%(index+1))
-		check(solver.solution.size()==level["optimal"],"Level %d optimal length (actual %d, expected %d)"%[index+1,solver.solution.size(),level["optimal"]])
+		if solver.found and RSModel.width_of(level) > 3:
+			check(solver.solution.size()<=int(level["ref"]),"Level %d solvable within reference steps (actual %d, ref %d)"%[index+1,solver.solution.size(),level["ref"]])
+		elif solver.found:
+			check(solver.solution.size()==level["optimal"],"Level %d optimal length (actual %d, expected %d)"%[index+1,solver.solution.size(),level["optimal"]])
+		if not solver.found:
+			continue
 		var state := initial.duplicate(true)
 		var snapshot_history: Array = []
 		var keys := {}
 		for action in solver.solution:
 			snapshot_history.append(state.duplicate(true))
-			var encoded := RSModel.key(state)
-			check(not keys.has(encoded),"Shortest path doesn't repeat a state")
+			var encoded: Variant = RSModel.key(state)
+			check(not keys.has(encoded),"Solution path doesn't repeat a state")
 			keys[encoded]=true
 			check(action in RSModel.actions(level,state),"Solution action is legal")
 			if action["kind"]=="slide":
@@ -56,12 +72,13 @@ func _initialize() -> void:
 			state=RSModel.apply_action(level,state,action)
 			check(state["cells"][state["player"]]>=0,"Random action keeps player on a room")
 			check(state["cells"].count(-1)==1,"Random action preserves one gap")
-		var recovery := RSModel.Solver.new()
+		var recovery: Variant = _make_solver(level)
 		recovery.begin(level,state)
 		while not recovery.done:
 			recovery.advance(1500)
 		check(recovery.found,"Hint solver recovers from a random reachable state")
-		print("PASS level %02d: %s, shortest %d actions; random-state hints verified"%[index+1,level["title"],solver.solution.size()])
+		var steps_word := "shortest" if level.has("optimal") else "reference"
+		print("PASS level %02d: %s, %s %d actions; random-state hints verified"%[index+1,level["title"],steps_word,solver.solution.size()])
 	# Door matching must be reciprocal. A neighboring door on only one side is insufficient.
 	var closed_level: Dictionary = levels[0].duplicate(true)
 	closed_level["ports"][7]=2
@@ -70,7 +87,13 @@ func _initialize() -> void:
 	var moved := RSModel.apply_action(closed_level,source,slide)
 	check(not {"kind":"walk","from":4,"to":7} in RSModel.actions(closed_level,moved),"Mismatched doors block walking")
 	# Reaching the exit before stamps must not finish a level.
-	var stamp_level: Dictionary = levels[3]
+	var stamp_level: Dictionary = {}
+	for l in levels:
+		if not l.get("stamps",[]).is_empty():
+			stamp_level = l
+			break
+	if stamp_level.is_empty():
+		stamp_level = levels[3]
 	var uncollected := RSModel.initial(stamp_level)
 	uncollected["player"]=uncollected["cells"].find(stamp_level["goal"])
 	check(not RSModel.won(stamp_level,uncollected),"Exit requires every stamp")

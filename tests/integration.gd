@@ -18,7 +18,8 @@ func run() -> void:
 	game.save_enabled = false
 	# Ending stories now play on fresh completions; mark them seen so the
 	# core interaction checks below exercise the plain win modal.
-	game.outro_seen = {0:1,1:1,2:1,3:1,4:1,5:1,6:1,7:1}
+	game.outro_seen = {"call":1,"move":1,"bell":1,"far":1,"detour":1,"deep":1,
+		"pump1":1,"valve1":1,"gate1":1,"echo":1,"flood":1,"finale":1}
 	root.add_child(game)
 	await process_frame
 	game.motion_on = false
@@ -59,7 +60,7 @@ func run() -> void:
 	check(game.undo_button.focus_mode==Control.FOCUS_ALL,"Closing modal restores keyboard access")
 	for index in game.levels.size():
 		game.load_level(index)
-		var solver := RSModel.Solver.new()
+		var solver: Variant = RSModel.GreedySolver.new() if RSModel.width_of(game.levels[index])>3 else RSModel.Solver.new()
 		solver.begin(game.levels[index],game.state)
 		while not solver.done:
 			solver.advance(1500)
@@ -67,23 +68,23 @@ func run() -> void:
 		for action in sequence:
 			game.perform(action)
 		check(game.is_won,"Complete level %d through real scene methods"%(index+1))
-		check(game.steps==game.levels[index]["optimal"],"Scene step counter matches solver")
+		check(game.steps==solver.solution.size(),"Scene step counter matches solver")
 		game.undo()
 		check(not game.is_won and game.modal==null,"Final action is reversible")
 		game.restart()
 		check(game.steps==0 and int(game.state["stamps"])==0,"Restart clears collected stamps")
 		await process_frame
-	game.load_level(7)
+	game.load_level(5)
 	game.request_hint()
 	var deadline := Time.get_ticks_msec()+10000
 	while game.solver!=null and Time.get_ticks_msec()<deadline:
 		await process_frame
 	check(game.hinted_room>=0,"Incremental hint solver completes while game updates")
-	check(game.hint_action in RSModel.actions(game.levels[7],game.state),"Hint selects a legal current action")
+	check(game.hint_action in RSModel.actions(game.levels[5],game.state),"Hint selects a legal current action")
 	game.perform(game.hint_action)
 	check(game.hinted_room==-1 and game.hint_action.is_empty(),"Action clears stale hint")
 	game.open_levels()
-	check(game.stage_buttons.size()==8,"Level picker exposes every level")
+	check(game.stage_buttons.size()==12,"Level picker exposes every level")
 	game.close_modal()
 	await process_frame
 	# Exercise keyboard routing while a room button owns focus.
@@ -96,7 +97,7 @@ func run() -> void:
 	event.shift_pressed=true
 	game._input(event)
 	check(game.state["player"]==4 and game.state["cells"][6]==6,"Shift+Enter provides keyboard access to ambiguous slide")
-	game.load_level(2)
+	game.load_level(1)
 	var start_pos: int = game.state["player"]
 	event.keycode=KEY_DOWN
 	event.shift_pressed=false
@@ -104,7 +105,7 @@ func run() -> void:
 	check(game.state["player"]!=start_pos,"Directional key walks instead of only moving button focus")
 	# The character walks independently from room tweens and quiet UI refreshes.
 	game.motion_on = true
-	game.load_level(2)
+	game.load_level(1)
 	var start_visual: Vector2 = game.board.avatar.position
 	game.on_room_pressed(1)
 	var destination: Vector2 = game.board.avatar.target_position
@@ -119,7 +120,7 @@ func run() -> void:
 	await game.board.avatar.settled
 	check(not game.board.avatar.walking and game.board.avatar.phase==0,"Character returns to an idle pose on arrival")
 	check(game.board.avatar.position.is_equal_approx(destination),"Character stops exactly in the destination room")
-	game.load_level(2)
+	game.load_level(1)
 	game.on_room_pressed(1)
 	game.on_room_pressed(0)
 	check(game.board.avatar.walking and game.board.avatar._waypoints.size()==1,"Rapid clicks queue their walking routes")

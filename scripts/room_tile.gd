@@ -10,6 +10,9 @@ var stamp_index := -1
 var stamp_item := ""
 var collected := false
 var occupied := false
+var port_valves := {}   # dir -> "in"(只进不出) / "out"(只出不进)
+var port_gates := {}    # dir -> {"need":道具,"open":bool}
+var dimmed := false     # 昏暗视野：离旅人太远的房间看不清
 var action_kind := ""
 var can_walk := false
 var can_slide := false
@@ -21,8 +24,9 @@ var hint_pulse := 0.0
 var ink := RSPalette.INK
 var muted := RSPalette.MUTED
 var font: Font
-const NAMES := ["井口", "干渠", "三岔口", "涵洞", "回水弯", "滤网间", "旧泵房", "深处"]
-const ITEM_NAMES := {"bell":"铃铛","fur":"猫毛","strip":"猫条","collar":"项圈","paw":"爪印"}
+const NAMES := ["井口", "干渠", "三岔口", "涵洞", "回水弯", "滤网间", "旧泵房", "深处",
+	"泵厅", "集水井", "沉沙池", "配水间", "格栅廊", "泄水槽", "深井", "底站"]
+const ITEM_NAMES := {"bell":"铃铛","fur":"猫毛","strip":"猫条","collar":"项圈","paw":"爪印","yarn":"毛线球","fish":"小鱼干"}
 static var _box_cache: Dictionary = {}
 
 static func _cached_box(color: Color, radius: int = 12, border: Color = Color.TRANSPARENT, width: int = 1) -> StyleBoxFlat:
@@ -150,6 +154,11 @@ func _draw() -> void:
 			draw_line(mid+tangent*18, b, wall_col, 2, true)
 			var door := center + Vector2(RSModel.DIRS[d]) * (half-inset)
 			draw_line(door-tangent*14, door+tangent*14, Color("4d8aad") if can_walk else Color("b8cbd8"), 4, true)
+			if port_gates.has(d):
+				var ginfo: Dictionary = port_gates[d]
+				_draw_lock(door, RSModel.DIRS[d], RSPalette.GREEN if ginfo["open"] else RSPalette.CLAY)
+			elif port_valves.has(d):
+				_draw_valve(door, RSModel.DIRS[d], String(port_valves[d]))
 		else:
 			draw_line(a, b, wall_col, 2, true)
 	_draw_furniture()
@@ -175,6 +184,10 @@ func _draw() -> void:
 			_draw_walk_badge(badge,color)
 	if has_focus():
 		draw_style_box(_cached_box(Color.TRANSPARENT, 14, RSPalette.INK, 2), r.grow(-4))
+	if dimmed:
+		# 泵房之下：离旅人太远的房间沉进黑暗里，只留下轮廓。
+		draw_style_box(_cached_box(Color(0.03, 0.05, 0.08, 0.84), 14), r)
+		draw_style_box(_cached_box(Color.TRANSPARENT, 14, Color(0.55, 0.62, 0.70, 0.25), 1), r)
 
 func _draw_paw(p: Vector2, color: Color) -> void:
 	# A cat's paw marks the room the traveller must reach.
@@ -218,6 +231,25 @@ func _draw_stamp_item(p: Vector2, base: Color) -> void:
 	if collected:
 		draw_line(p+Vector2(-11,8),p+Vector2(-6,13),base,2.5,true)
 		draw_line(p+Vector2(-6,13),p+Vector2(9,-7),base,2.5,true)
+
+func _draw_lock(p: Vector2, outward: Vector2, color: Color) -> void:
+	# 门洞上的小锁：锁梁朝向管道外侧，捡到钥匙后变绿。
+	var angle := Vector2(0,-1).angle_to(outward)
+	draw_set_transform(p, angle, Vector2.ONE)
+	draw_style_box(_cached_box(Color("f5fbfe"), 3, color, 2), Rect2(-6, -3, 12, 11))
+	draw_arc(Vector2(0,-3), 5, PI, TAU, 16, color, 2.5, true)
+	draw_set_transform(Vector2.ZERO)
+
+func _draw_valve(p: Vector2, outward: Vector2, mode: String) -> void:
+	# 单向阀：箭头指向允许通过的方向（"in"=只进不出，箭头朝房内）。
+	var inward := -outward if mode == "in" else outward
+	var angle := Vector2(1,0).angle_to(inward)
+	var color := RSPalette.CLAY
+	draw_set_transform(p, angle, Vector2.ONE)
+	draw_line(Vector2(-7,0), Vector2(7,0), color, 2.5, true)
+	draw_line(Vector2(7,0), Vector2(2,4), color, 2.5, true)
+	draw_line(Vector2(7,0), Vector2(2,-4), color, 2.5, true)
+	draw_set_transform(Vector2.ZERO)
 
 func _draw_arrow(p: Vector2, direction: Vector2, col: Color, length: float) -> void:
 	var end := p+direction*length

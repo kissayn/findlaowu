@@ -31,7 +31,7 @@ var motion_button: Button
 var next_button: Button
 var delete_button: Button
 var delete_armed := false
-var solver: RSModel.Solver
+var solver: Variant = null   # RSModel.Solver（3x3 精确）或 RSModel.GreedySolver（4x4 引导式）
 var hint_action: Dictionary = {}
 var hinted_room := -1
 var _last_hint_percent := -1
@@ -65,7 +65,7 @@ var _tone_cache: Dictionary = {}
 ## 搬通后正好走到出口，两步通关，便于聚光灯逐步演示。
 ## 它不进入 levels 数组，不影响八个正式关卡的进度与最短步数。
 const DEMO_LEVEL := {
-	"title": "示例小屋", "chapter": "新手引导", "tag": "示例",
+	"title": "示例小屋", "id": "demo", "act": 1, "chapter": "新手引导", "tag": "示例",
 	"intro": "在这里，\n学会搬动房间。",
 	"note": "跟着高亮，一步步来。这一关学会的，后面每一关都用得上。",
 	"ports": [4, 10, 5, 12, 3, 6, 9, 9],
@@ -289,9 +289,9 @@ func _refresh(animate: bool = false, reset_avatar: bool = false) -> void:
 		lbl_stamps.text = "这一关，直接往深处走。"
 	else:
 		var labels: Array = []
-		var item: String = level.get("stamp_item","")
+		var stamp_items: Array = RSModel.stamp_items(level)
 		for i in stamp_count:
-			var what: String = RSRoomTile.ITEM_NAMES.get(item,"爪印") if item != "" else RSRoomTile.NAMES[level["stamps"][i]]
+			var what: String = RSRoomTile.ITEM_NAMES.get(stamp_items[i],"爪印") if stamp_items[i] != "" else RSRoomTile.NAMES[level["stamps"][i]]
 			labels.append(("✓  " if int(state["stamps"]) & (1<<i) else "○  ") + what + " · " + RSRoomTile.NAMES[level["stamps"][i]])
 		lbl_stamps.text = "   ".join(labels)+"\n走进有标记的房间，捡齐老吴留下的东西。"
 	if hinted_room < 0 and feedback_left <= 0:
@@ -316,9 +316,35 @@ func on_room_pressed(room_id: int, slide_only: bool = false) -> void:
 		feedback("你正站在这里。先走到别的房间，才能搬动它。")
 	elif slide_only:
 		feedback("只有空位旁边的房间才能搬动，而且脚下的房间不能搬。")
+	elif _passage_feedback(index):
+		pass
 	else:
 		feedback("这里暂时不能走也不能搬。看看门口是否对齐，或房间是否挨着空位。")
 	_play_tone(220,0.07,0.045)
+
+## 点击了与旅人相邻、管口也对齐、却被机关挡住的房间时，给出有针对性的提示。
+func _passage_feedback(index: int) -> bool:
+	var level: Dictionary = active_level()
+	var width := RSModel.width_of(level)
+	var cells: Array = state["cells"]
+	var stamps: int = int(state["stamps"])
+	for d in 4:
+		var dest := RSModel.neighbor(index, d, width)
+		if dest < 0 or cells[dest] < 0 or dest != state["player"]:
+			continue
+		if not (int(level["ports"][cells[index]]) & RSModel.BITS[d] and int(level["ports"][cells[dest]]) & RSModel.OPPOSITE[d]):
+			continue
+		if RSModel.passage_blocked(level, cells[index], d, cells[dest], stamps):
+			var back: int = RSModel.OPPOSITE_DIR[d]
+			var need := RSModel.gate_need(level, cells[index], d)
+			if need == "":
+				need = RSModel.gate_need(level, cells[dest], back)
+			if need != "":
+				feedback("这道缝被东西堵住了——也许和老吴留下的%s有关。" % RSRoomTile.ITEM_NAMES.get(need,"遗物"))
+			else:
+				feedback("这条管道只进不出，换个方向试试。")
+			return true
+	return false
 
 func perform(action: Dictionary) -> void:
 	if is_won or modal != null:
@@ -344,7 +370,12 @@ func perform(action: Dictionary) -> void:
 	if not tutorial_mode and level_index == 0 and action["kind"] == "slide" and action["to"] == 7 and state["cells"][7] == levels[0]["goal"]:
 		feedback("路接好了。现在点击脚印，走进出口。")
 	elif int(state["stamps"]) != old_stamps:
-		var picked: String = active_level().get("stamp_item","")
+		var picked: String = ""
+		if action["kind"] == "walk":
+			var sidx: int = active_level().get("stamps",[]).find(state["cells"][action["to"]])
+			if sidx >= 0:
+				var sitems: Array = RSModel.stamp_items(active_level())
+				picked = sitems[sidx] if sidx < sitems.size() else ""
 		if picked != "":
 			feedback("捡到了老吴的%s！" % RSRoomTile.ITEM_NAMES.get(picked,"东西"))
 		else:
@@ -360,10 +391,11 @@ func perform(action: Dictionary) -> void:
 		is_won = true
 		_play_tone(880,0.5,0.075)
 		if not tutorial_mode:
-			if not level_index in completed:
-				completed.append(level_index)
-			var previous: int = int(best.get(str(level_index),9999))
-			best[str(level_index)] = mini(previous,steps)
+			var level_id: String = active_level()["id"]
+			if not level_id in completed:
+				completed.append(level_id)
+			var previous: int = int(best.get(level_id,9999))
+			best[level_id] = mini(previous,steps)
 			_save()
 		_show_win_after_arrival(_state_revision)
 
@@ -372,7 +404,7 @@ func _show_win_after_arrival(revision: int) -> void:
 		await board.avatar.settled
 	if revision == _state_revision and is_won and modal == null and outro == null:
 		var pages: Array = active_level().get("outro",[])
-		if pages.is_empty() or (not tutorial_mode and int(outro_seen.get(level_index,0)) == 1):
+		if pages.is_empty() or (not tutorial_mode and int(outro_seen.get(active_level()["id"],0)) == 1):
 			show_win()
 		else:
 			_show_outro(pages)
@@ -380,7 +412,7 @@ func _show_win_after_arrival(revision: int) -> void:
 ## 通关后先播本关结尾剧情，再弹结算面板。
 func _show_outro(pages: Array) -> void:
 	if not tutorial_mode:
-		outro_seen[level_index] = 1
+		outro_seen[active_level()["id"]] = 1
 		_save()
 	outro = RSOutro.new()
 	outro.font = font
@@ -397,6 +429,31 @@ func _on_outro_finished() -> void:
 	outro = null
 	if is_won:
 		show_win()
+
+## 通关全部关卡后的团圆结局页：收束叙事、陈列一路捡到的遗物与全程步数。
+func _show_ending() -> void:
+	var panel := _new_modal(Rect2(342,90,776,700))
+	_label("REUNION / 结局",Rect2(52,36,600,26),13,RSPalette.GREEN,panel)
+	_label("找到你了，老吴。",Rect2(48,76,680,80),44,RSPalette.INK,panel,true)
+	_label("铃铛没了，爪子全是泥。它扑进怀里的力气，一点也没少。\n从井口到泵房最深处，每一步都算数。",Rect2(52,166,672,64),18,RSPalette.MUTED,panel).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var shelf := PackedStringArray()
+	for l in levels:
+		for item in RSModel.stamp_items(l):
+			var item_name: String = RSRoomTile.ITEM_NAMES.get(item,item)
+			if not shelf.has(item_name):
+				shelf.append(item_name)
+	_label("一路捡到的：  " + " · ".join(shelf),Rect2(52,250,672,30),17,RSPalette.INK,panel)
+	var total := 0
+	for l in levels:
+		if best.has(l["id"]):
+			total += int(best[l["id"]])
+	_label("%04d" % total,Rect2(52,306,220,70),46,RSPalette.GREEN,panel,true)
+	_label("全程步数\n（每关个人最好成绩之和）",Rect2(52,380,220,54),14,RSPalette.MUTED,panel)
+	_label("本关 %02d 步" % steps,Rect2(300,318,220,40),28,RSPalette.INK,panel,true)
+	_label("全部 %02d 关都通关了。所有关卡都能重玩，\n也可以在手册里逐关回顾剧情。",Rect2(300,374,430,54),15,RSPalette.MUTED,panel).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	next_button = _button("再走一遍  ·  从井口开始",Rect2(52,470,340,52),func(): load_level(0),panel,true)
+	_button("翻开关卡手册",Rect2(412,470,312,52),open_levels,panel)
+	next_button.grab_focus()
 
 func undo() -> void:
 	if history.is_empty():
@@ -455,7 +512,11 @@ func on_hint_pressed() -> void:
 func request_hint() -> void:
 	if solver != null or is_won:
 		return
-	solver = RSModel.Solver.new()
+	# 3x3 用精确广度优先；4x4 状态空间太大，改用启发式引导搜索。
+	if RSModel.width_of(active_level()) > 3:
+		solver = RSModel.GreedySolver.new()
+	else:
+		solver = RSModel.Solver.new()
 	solver.begin(active_level(),state)
 	feedback("让我看看现在的房间，找一条通往出口的路；再次点击按钮或按 H 可取消。",30)
 	_refresh(false)
@@ -592,17 +653,21 @@ func show_win() -> void:
 		_button("再练一次",Rect2(44,304,428,40),restart,panel)
 		next_button.grab_focus()
 		return
+	# 全部通关时，结算弹窗让位给团圆结局页（重玩终章也一样）。
+	if completed.size()==levels.size():
+		_show_ending()
+		return
 	var panel := _new_modal(Rect2(382,219,676,522))
-	var all_done := completed.size()==levels.size()
 	var level: Dictionary = levels[level_index]
-	_label("寻找老吴 · 又近了一步" if not all_done else "寻找老吴 · 团圆",Rect2(56,46,564,24),13,RSPalette.GREEN,panel)
+	_label("寻找老吴 · 又近了一步",Rect2(56,46,564,24),13,RSPalette.GREEN,panel)
 	_label(level.get("win_title","找到出口了。"),Rect2(52,99,572,69),38,RSPalette.INK,panel,true)
 	_label(level.get("win_note",""),Rect2(56,179,564,35),18,RSPalette.MUTED,panel)
 	_label("%02d" % steps,Rect2(56,239,150,70),50,RSPalette.GREEN,panel,true)
 	_label("你的步数",Rect2(56,312,150,28),15,RSPalette.MUTED,panel)
-	_label("%02d" % levels[level_index]["optimal"],Rect2(258,239,150,70),50,RSPalette.INK,panel,true)
-	_label("最短解法",Rect2(258,312,150,28),15,RSPalette.MUTED,panel)
-	_label("%02d / 08" % completed.size(),Rect2(453,254,180,48),28,RSPalette.INK,panel,true)
+	var reference: int = int(level.get("optimal",level.get("ref",0)))
+	_label("%02d" % reference,Rect2(258,239,150,70),50,RSPalette.INK,panel,true)
+	_label("最短解法" if level.has("optimal") else "参考步数",Rect2(258,312,150,28),15,RSPalette.MUTED,panel)
+	_label("%02d / %02d" % [completed.size(),levels.size()],Rect2(453,254,180,48),28,RSPalette.INK,panel,true)
 	_label("已完成关卡",Rect2(453,312,170,28),15,RSPalette.MUTED,panel)
 	var next_index := mini(level_index+1,levels.size()-1)
 	if level_index == levels.size()-1:
@@ -619,16 +684,38 @@ func open_levels() -> void:
 	_label("每一间，都是一种新想法。",Rect2(38,78,745,55),32,RSPalette.INK,panel,true)
 	_label("可以直接挑选任何一关。完成记录会自动保存在这台电脑。",Rect2(42,148,748,30),15,RSPalette.MUTED,panel)
 	stage_buttons.clear()
+	var y := 186
+	var current_act := 0
+	var col := 0
+	var row := 0
 	for index in levels.size():
-		var col := index%2
-		var row := index/2
-		var mark := "✓" if index in completed else "%02d" % (index+1)
-		var caption := "%s   %s" % [mark,levels[index]["title"]]
-		var button := _button(caption,Rect2(42+col*386,212+row*99,366,78),func(): load_level(index),panel,index==level_index)
-		button.tooltip_text = "%s · 最短 %d 步%s" % [levels[index]["tag"],levels[index]["optimal"]," · 个人最好 %d 步" % int(best[str(index)]) if best.has(str(index)) else ""]
+		var act: int = int(levels[index].get("act",1))
+		if act != current_act:
+			current_act = act
+			_label("第一幕 · 井下水道" if act == 1 else "第二幕 · 泵房之下",Rect2(42,y,745,26),13,RSPalette.GREEN,panel)
+			y += 32
+			col = 0
+			row = 0
+		var level_id: String = levels[index]["id"]
+		var mark := "✓" if level_id in completed else "%02d" % (index+1)
+		var caption := "%s  %s" % [mark,levels[index]["title"]]
+		var button := _button(caption,Rect2(42+col*261,y+row*82,245,70),func(): load_level(index),panel,index==level_index)
+		var step_label := ""
+		if levels[index].has("optimal"):
+			step_label = "最短 %d 步" % int(levels[index]["optimal"])
+		else:
+			step_label = "参考 %d 步" % int(levels[index].get("ref",0))
+		button.tooltip_text = "%s · %s" % [levels[index]["tag"],step_label]
+		if best.has(level_id):
+			button.tooltip_text += " · 个人最好 %d 步" % int(best[level_id])
 		stage_buttons.append(button)
-	_button("重看新手引导",Rect2(42,634,240,48),_replay_tutorial,panel)
-	var close := _button("回到小屋",Rect2(298,634,496,48),close_modal,panel)
+		col += 1
+		if col >= 3:
+			col = 0
+			row += 1
+	y += 2*82 + 12
+	_button("重看新手引导",Rect2(42,y,240,48),_replay_tutorial,panel)
+	var close := _button("回到小屋",Rect2(298,y,496,48),close_modal,panel)
 	close.grab_focus()
 
 func _arm_delete() -> void:
@@ -993,25 +1080,71 @@ func _play_tone(frequency: float, duration: float, volume: float) -> void:
 	sfx.stream = _tone_cache[key]
 	sfx.play()
 
+## 旧存档按关卡序号记录；关卡重排后改用稳定 id，读取时自动迁移。
+const LEGACY_ORDER := ["call","gap","move","bell","far","paw2","detour","deep"]
+
+func _level_ids() -> Array:
+	var ids: Array = []
+	for l in levels:
+		ids.append(l["id"])
+	return ids
+
+func _legacy_to_id(key: Variant) -> String:
+	var index := int(key)
+	if index < 0 or index >= LEGACY_ORDER.size():
+		return ""
+	return LEGACY_ORDER[index]
+
+func _normalize_completed(value: Variant, version: int) -> Array:
+	var out: Array = []
+	var ids := _level_ids()
+	for v in value:
+		var id := String(v) if version >= 2 else _legacy_to_id(v)
+		if id != "" and ids.has(id) and not out.has(id):
+			out.append(id)
+	return out
+
+func _normalize_best(value: Variant, version: int) -> Dictionary:
+	var out := {}
+	var ids := _level_ids()
+	for k in value.keys():
+		var id := String(k) if version >= 2 else _legacy_to_id(k)
+		if id != "" and ids.has(id):
+			out[id] = value[k]
+	return out
+
+func _normalize_outro(value: Variant, version: int) -> Dictionary:
+	var out := {}
+	for k in value.keys():
+		var id := String(k) if version >= 2 else _legacy_to_id(k)
+		if id != "":
+			out[id] = value[k]
+	return out
+
 func _load_save() -> void:
 	if not save_enabled:
 		return
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
-		level_index = clampi(int(cfg.get_value("progress","level",0)),0,levels.size()-1)
-		completed = cfg.get_value("progress","completed",[])
-		best = cfg.get_value("progress","best",{})
+		var version := int(cfg.get_value("progress","version",1))
+		completed = _normalize_completed(cfg.get_value("progress","completed",[]),version)
+		best = _normalize_best(cfg.get_value("progress","best",{}),version)
 		sound_on = cfg.get_value("settings","sound",true)
 		motion_on = cfg.get_value("settings","motion",true)
 		intro_seen = bool(cfg.get_value("settings","intro_seen",false))
 		tutorial_seen = bool(cfg.get_value("settings","tutorial_v2",false))
-		outro_seen = cfg.get_value("settings","outro_seen",{})
+		outro_seen = _normalize_outro(cfg.get_value("settings","outro_seen",{}),version)
+		var saved: Variant = cfg.get_value("progress","level",0)
+		var saved_id := String(saved) if version >= 2 else _legacy_to_id(saved)
+		var found := _level_ids().find(saved_id)
+		level_index = found if found >= 0 else 0
 
 func _save() -> void:
 	if not save_enabled:
 		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("progress","level",level_index)
+	cfg.set_value("progress","version",2)
+	cfg.set_value("progress","level",active_level()["id"])
 	cfg.set_value("progress","completed",completed)
 	cfg.set_value("progress","best",best)
 	cfg.set_value("settings","sound",sound_on)

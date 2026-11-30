@@ -6,6 +6,9 @@ signal room_dragged(room_id: int)
 const STEP := 196.0
 const TILE_SIZE := 184.0
 const ORIGIN := Vector2(28, 28)
+var grid_width := 3
+var step := STEP
+var tile_size := TILE_SIZE
 var tiles: Dictionary = {}
 var level: Dictionary
 var state: Dictionary
@@ -37,7 +40,7 @@ func _ready() -> void:
 	add_child(avatar)
 
 func cell_pos(index: int) -> Vector2:
-	return ORIGIN + Vector2(index%3, index/3) * STEP
+	return ORIGIN + Vector2(index % grid_width, index / grid_width) * step
 
 func cell_rect(index: int) -> Rect2:
 	return Rect2(cell_pos(index), Vector2(TILE_SIZE, TILE_SIZE))
@@ -45,25 +48,45 @@ func cell_rect(index: int) -> Rect2:
 func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, reset_avatar: bool = false) -> void:
 	level = p_level
 	state = p_state
+	grid_width = RSModel.width_of(level)
+	step = STEP if grid_width <= 3 else 142.0
+	tile_size = TILE_SIZE if grid_width <= 3 else 130.0
 	for tween in tweens:
 		if tween.is_valid():
 			tween.kill()
 	tweens.clear()
 	var cells: Array = state["cells"]
 	gap = cells.find(-1)
+	drop_zone.size = Vector2(tile_size, tile_size)
 	drop_zone.position = cell_pos(gap)
-	for room_id in 8:
+	# 昏暗视野：第二幕里只有旅人步行两格范围内的房间是亮着的。
+	var visible_cells := {}
+	if level.get("dim", false):
+		visible_cells[state["player"]] = 0
+		var seen := [state["player"]]
+		var head := 0
+		while head < seen.size():
+			var pos: int = seen[head]
+			head += 1
+			if int(visible_cells[pos]) >= 2:
+				continue
+			for d in 4:
+				var dest := RSModel.neighbor(pos, d, grid_width)
+				if dest >= 0 and cells[dest] >= 0 and not visible_cells.has(dest):
+					visible_cells[dest] = int(visible_cells[pos]) + 1
+					seen.append(dest)
+	for room_id in level["ports"].size():
 		var tile: RSRoomTile
 		if not tiles.has(room_id):
 			tile = RSRoomTile.new()
 			tile.room_id = room_id
 			tile.font = font
-			tile.size = Vector2(TILE_SIZE, TILE_SIZE)
 			tile.activated.connect(func(id: int, slide_only: bool): room_pressed.emit(id,slide_only))
 			add_child(tile)
 			tiles[room_id] = tile
 		else:
 			tile = tiles[room_id]
+		tile.size = Vector2(tile_size, tile_size)
 		var index: int = cells.find(room_id)
 		var target := cell_pos(index)
 		if animate and motion:
@@ -75,9 +98,20 @@ func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, 
 		tile.ports = level["ports"][room_id]
 		tile.is_goal = room_id == level["goal"]
 		tile.stamp_index = level.get("stamps", []).find(room_id)
-		tile.stamp_item = level.get("stamp_item","")
+		var items: Array = RSModel.stamp_items(level)
+		tile.stamp_item = items[tile.stamp_index] if tile.stamp_index >= 0 and tile.stamp_index < items.size() else ""
 		tile.collected = (int(state["stamps"]) & RSModel.stamp_bit(level, room_id)) != 0
 		tile.occupied = index == state["player"]
+		tile.port_valves = {}
+		for v in level.get("valves", []):
+			if int(v["room"]) == room_id:
+				tile.port_valves[int(v["dir"])] = String(v.get("mode","in"))
+		tile.port_gates = {}
+		for g in level.get("gates", []):
+			if int(g["room"]) == room_id:
+				var need: String = String(g["need"])
+				tile.port_gates[int(g["dir"])] = {"need":need,"open":RSModel.gate_open(level,need,int(state["stamps"]))}
+		tile.dimmed = level.get("dim", false) and not visible_cells.has(index)
 		tile.hinted = hinted_room == room_id
 		tile.action_kind = ""
 		tile.can_walk = false
@@ -104,9 +138,19 @@ func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, 
 			instruction = "点击走进这个房间。"
 		elif tile.can_slide:
 			instruction = "点击搬到空位，也可以直接拖动。"
-		tile.tooltip_text = "%s · 门口朝%s\n%s" % [RSRoomTile.NAMES[room_id], "、".join(directions),instruction]
+		var extras := PackedStringArray()
+		for d in tile.port_valves:
+			extras.append("%s口只%s" % [["上","右","下","左"][d], "进" if tile.port_valves[d]=="in" else "出"])
+		for d in tile.port_gates:
+			var ginfo: Dictionary = tile.port_gates[d]
+			if ginfo["open"]:
+				extras.append("%s口已开" % [["上","右","下","左"][d]])
+			else:
+				extras.append("%s口被堵着（需要%s）" % [["上","右","下","左"][d], RSRoomTile.ITEM_NAMES.get(ginfo["need"],"老吴的遗物")])
+		var extra_text := "" if extras.is_empty() else "\n" + "；".join(extras)
+		tile.tooltip_text = "%s · 门口朝%s\n%s%s" % [RSRoomTile.NAMES[room_id], "、".join(directions),instruction,extra_text]
 		tile.update_actions()
-	var player_target := cell_pos(state["player"])+Vector2.ONE*TILE_SIZE*0.5
+	var player_target := cell_pos(state["player"])+Vector2.ONE*tile_size*0.5
 	if reset_avatar or not motion:
 		avatar.place_at(player_target)
 	elif animate:
@@ -120,15 +164,15 @@ func _draw() -> void:
 	draw_style_box(_cached_box(Color("d8e8f1"), 23, Color("b6cddc")), Rect2(Vector2.ZERO,size))
 	if not state.is_empty():
 		var gap_pos := cell_pos(gap)
-		draw_style_box(_cached_box(Color("d2e4ee"), 13,Color("adc9d9")),Rect2(gap_pos,Vector2(TILE_SIZE,TILE_SIZE)))
+		draw_style_box(_cached_box(Color("d2e4ee"), 13,Color("adc9d9")),Rect2(gap_pos,Vector2(tile_size,tile_size)))
 		for i in 7:
-			var y := gap_pos.y+20+i*24
-			draw_line(Vector2(gap_pos.x+18,y),Vector2(gap_pos.x+TILE_SIZE-18,y),Color("c0d6e3"),1,true)
-		var center := gap_pos+Vector2.ONE*TILE_SIZE*0.5
+			var y := gap_pos.y+tile_size*0.11+i*(tile_size-36)/6
+			draw_line(Vector2(gap_pos.x+18,y),Vector2(gap_pos.x+tile_size-18,y),Color("c0d6e3"),1,true)
+		var center := gap_pos+Vector2.ONE*tile_size*0.5
 		draw_line(center+Vector2(-10,0),center+Vector2(10,0),Color("7fa0b5"),1.5,true)
 		draw_line(center+Vector2(0,-10),center+Vector2(0,10),Color("7fa0b5"),1.5,true)
 		if font:
-			draw_string(font,center+Vector2(-35,38),"空位",HORIZONTAL_ALIGNMENT_CENTER,70,14,Color("5b7d93"))
+			draw_string(font,center+Vector2(-35,tile_size*0.24),"空位",HORIZONTAL_ALIGNMENT_CENTER,70,14,Color("5b7d93"))
 
 class Avatar extends Control:
 	signal settled()
