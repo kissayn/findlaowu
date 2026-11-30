@@ -21,6 +21,7 @@ var _dragged := false
 var arrow := Vector2.ZERO
 var hinted := false
 var hint_pulse := 0.0
+var _pulse := 0.0
 var ink := RSPalette.INK
 var muted := RSPalette.MUTED
 var font: Font
@@ -76,7 +77,24 @@ func update_actions() -> void:
 		slide_button.add_theme_stylebox_override("normal",_cached_box(Color("f5fbfe"),22,badge_color,2))
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 			slide_button.add_theme_color_override(key,badge_color)
+	# 悬浮提示：让"要去哪、要收什么"一眼可查（昏暗的房间不剧透）。
+	if not dimmed:
+		if is_goal:
+			tooltip_text = "出口：把老吴送到这间房"
+		elif stamp_index >= 0:
+			var item_name: String = ITEM_NAMES.get(stamp_item,stamp_item)
+			tooltip_text = "已收集：%s" % item_name if collected else "这里有老吴的遗物：%s，走进即收集" % item_name
+		else:
+			tooltip_text = ""
+	else:
+		tooltip_text = ""
 	queue_redraw()
+
+func _process(delta: float) -> void:
+	# 出口与未收集的遗物带轻微呼吸动画，静止画面里也能被注意到。
+	if is_goal or (stamp_index >= 0 and not collected):
+		_pulse += delta
+		queue_redraw()
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	if not can_slide:
@@ -127,6 +145,11 @@ func _draw() -> void:
 	if hinted:
 		border = RSPalette.CLAY
 	draw_style_box(_cached_box(base, 14, border, 3 if hinted or occupied else 1), r)
+	# 目标房/收集房的高亮描边：不与提示色抢戏（hinted 时让位）。
+	if is_goal and not hinted:
+		draw_style_box(_cached_box(Color.TRANSPARENT, 14, RSPalette.GREEN, 3), r.grow(-2))
+	elif stamp_index >= 0 and not collected and not hinted and action_kind == "":
+		draw_style_box(_cached_box(Color.TRANSPARENT, 14, RSPalette.CLAY, 2), r.grow(-2))
 	var center := size * 0.5
 	# The routes are a miniature architectural floor plan, not abstract lines.
 	for d in 4:
@@ -166,9 +189,26 @@ func _draw() -> void:
 		draw_string(font, Vector2(22, 32), "%02d" % (room_id+1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("6d8799"))
 		draw_string(font, Vector2(size.x-64, size.y-22), NAMES[room_id], HORIZONTAL_ALIGNMENT_CENTER, 48, 13, ink)
 	if is_goal:
-		_draw_paw(Vector2(size.x-36, 36), RSPalette.GREEN)
+		# 出口徽章：白底圆 + 绿环 + 爪印 + "出口"标签，一眼锁定。
+		var gp := Vector2(size.x-40, 40)
+		draw_circle(gp, 24, Color("f5fbfe"))
+		draw_arc(gp, 24, 0, TAU, 32, RSPalette.GREEN, 2.5, true)
+		_draw_paw(gp, RSPalette.GREEN)
+		if font:
+			draw_style_box(_cached_box(RSPalette.GREEN,6),Rect2(gp+Vector2(-26,28),Vector2(52,20)))
+			draw_string(font,gp+Vector2(-26,42),"出 口",HORIZONTAL_ALIGNMENT_CENTER,52,12,Color("f5fbfe"))
+		var goal_breath := 0.5 + 0.5*sin(_pulse*2.4)
+		draw_arc(center, 34 + goal_breath*5, 0, TAU, 48, Color(RSPalette.GREEN.r,RSPalette.GREEN.g,RSPalette.GREEN.b,0.22+0.18*goal_breath), 3, true)
 	if stamp_index >= 0:
-		_draw_stamp_item(Vector2(size.x-36, 36), base)
+		# 遗物徽章：白底圆 + 橘环（未收集）/绿环（已收集）。
+		var sp := Vector2(size.x-36, 36)
+		var ring := RSPalette.GREEN if collected else RSPalette.CLAY
+		draw_circle(sp, 24, Color("f5fbfe"))
+		draw_arc(sp, 24, 0, TAU, 32, ring, 2.5, true)
+		if not collected:
+			var item_breath := 0.5 + 0.5*sin(_pulse*2.4)
+			draw_arc(sp, 26 + item_breath*4, 0, TAU, 48, Color(RSPalette.CLAY.r,RSPalette.CLAY.g,RSPalette.CLAY.b,0.30+0.20*item_breath), 2, true)
+		_draw_stamp_item(sp, Color("f5fbfe"))
 	if action_kind != "":
 		var badge := center
 		if can_walk and can_slide:
