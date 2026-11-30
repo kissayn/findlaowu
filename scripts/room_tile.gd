@@ -77,15 +77,20 @@ func update_actions() -> void:
 		slide_button.add_theme_stylebox_override("normal",_cached_box(Color("f5fbfe"),22,badge_color,2))
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 			slide_button.add_theme_color_override(key,badge_color)
-	# 悬浮提示：让"要去哪、要收什么"一眼可查（昏暗的房间不剧透）。
+	# 悬浮提示：让"要去哪、要收什么、哪扇门锁着"一眼可查（昏暗的房间不剧透）。
 	if not dimmed:
+		var tips := PackedStringArray()
 		if is_goal:
-			tooltip_text = "出口：把老吴送到这间房"
+			tips.append("出口：把老吴送到这间房")
 		elif stamp_index >= 0:
 			var item_name: String = ITEM_NAMES.get(stamp_item,stamp_item)
-			tooltip_text = "已收集：%s" % item_name if collected else "这里有老吴的遗物：%s，走进即收集" % item_name
-		else:
-			tooltip_text = ""
+			tips.append("已收集：%s" % item_name if collected else "这里有老吴的遗物：%s，走进即收集" % item_name)
+		for d in port_gates:
+			var g: Dictionary = port_gates[d]
+			if not bool(g["open"]):
+				var need_name: String = ITEM_NAMES.get(String(g["need"]),String(g["need"]))
+				tips.append("「%s」侧的门锁着，需要遗物：%s（去橘色标记的房间找）" % [["上","右","下","左"][d],need_name])
+		tooltip_text = "；".join(tips)
 	else:
 		tooltip_text = ""
 	queue_redraw()
@@ -176,12 +181,22 @@ func _draw() -> void:
 			draw_line(a, mid-tangent*18, wall_col, 2, true)
 			draw_line(mid+tangent*18, b, wall_col, 2, true)
 			var door := center + Vector2(RSModel.DIRS[d]) * (half-inset)
-			draw_line(door-tangent*14, door+tangent*14, Color("4d8aad") if can_walk else Color("b8cbd8"), 4, true)
-			if port_gates.has(d):
-				var ginfo: Dictionary = port_gates[d]
-				_draw_lock(door, RSModel.DIRS[d], RSPalette.GREEN if ginfo["open"] else RSPalette.CLAY)
-			elif port_valves.has(d):
-				_draw_valve(door, RSModel.DIRS[d], String(port_valves[d]))
+			var ginfo: Dictionary = port_gates.get(d,{})
+			var gate_locked: bool = not ginfo.is_empty() and not bool(ginfo["open"])
+			if gate_locked:
+				# 锁着的门：门板关闭 + 大锁 + 门内挂出所需遗物的小牌子。
+				draw_line(door-tangent*16, door+tangent*16, Color("9a7b55"), 6, true)
+				draw_line(door-tangent*16, door+tangent*16, Color("7c5f3e"), 1.5, true)
+				_draw_lock(door, RSModel.DIRS[d], RSPalette.CLAY)
+				var chip := door - Vector2(RSModel.DIRS[d])*34
+				draw_style_box(_cached_box(Color("fdf6ec"),5,RSPalette.CLAY,1.5),Rect2(chip-Vector2(16,14),Vector2(32,28)))
+				_draw_need_icon(chip,String(ginfo["need"]),RSPalette.CLAY)
+			else:
+				draw_line(door-tangent*14, door+tangent*14, Color("4d8aad") if can_walk else Color("b8cbd8"), 4, true)
+				if port_gates.has(d):
+					_draw_lock(door, RSModel.DIRS[d], RSPalette.GREEN)
+				elif port_valves.has(d):
+					_draw_valve(door, RSModel.DIRS[d], String(port_valves[d]))
 		else:
 			draw_line(a, b, wall_col, 2, true)
 	_draw_furniture()
@@ -269,6 +284,42 @@ func _draw_stamp_item(p: Vector2, base: Color) -> void:
 	if collected:
 		draw_line(p+Vector2(-11,8),p+Vector2(-6,13),base,2.5,true)
 		draw_line(p+Vector2(-6,13),p+Vector2(9,-7),base,2.5,true)
+
+## 锁门小牌子上的迷你道具图标（约 20px），告诉玩家"缺的是什么"。
+func _draw_need_icon(p: Vector2, item: String, color: Color) -> void:
+	match item:
+		"bell":
+			draw_arc(p+Vector2(0,-6),2.2,PI,TAU,10,color,1.5)
+			draw_circle(p,5.5,color)
+			draw_circle(p+Vector2(0,8),1.8,color)
+		"fur":
+			for i in 3:
+				var pts := PackedVector2Array()
+				for t in 4:
+					pts.append(p+Vector2(-5+i*5+sin(t*1.5)*1.2,6-t*3.5))
+				draw_polyline(pts,color,1.5,true)
+		"collar":
+			var strap := PackedVector2Array([p+Vector2(-8,5),p+Vector2(1,-6),p+Vector2(6,-1),p+Vector2(-3,8)])
+			draw_colored_polygon(strap,color)
+		"yarn":
+			draw_circle(p,6,color)
+			draw_arc(p,6,0.3,2.8,12,Color("fdf6ec"),1.2,true)
+			draw_arc(p,4,2.2,5.0,10,Color("fdf6ec"),1.2,true)
+		"fish":
+			draw_set_transform(p,-0.5,Vector2.ONE)
+			draw_style_box(_cached_box(color,6),Rect2(-8,-3,13,6))
+			draw_colored_polygon(PackedVector2Array([Vector2(5,0),Vector2(10,-4),Vector2(10,4)]),color)
+			draw_set_transform(Vector2.ZERO)
+		"strip":
+			draw_set_transform(p,-0.35,Vector2.ONE)
+			draw_style_box(_cached_box(color,3),Rect2(-9,-3,18,6))
+			draw_set_transform(Vector2.ZERO)
+		_:
+			# 爪印（默认，含 "paw"）
+			draw_circle(p+Vector2(0,2),4.5,color)
+			for i in 4:
+				var angle := -PI*0.5 + (i-1.5)*0.7
+				draw_circle(p+Vector2(cos(angle),sin(angle))*6.5,2.0,color)
 
 func _draw_lock(p: Vector2, outward: Vector2, color: Color) -> void:
 	# 门洞上的小锁：锁梁朝向管道外侧，捡到钥匙后变绿。
