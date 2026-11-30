@@ -132,7 +132,7 @@ func _draw() -> void:
 	draw_style_box(shadow, Rect2(Vector2(0, 6), size))
 	var base := RSPalette.TILE
 	if is_goal:
-		base = Color("dfeef6")
+		base = Color("e7f6ec")
 	elif stamp_index >= 0:
 		base = Color("f4eadb")
 	if is_hovered() and action_kind != "":
@@ -189,26 +189,24 @@ func _draw() -> void:
 		draw_string(font, Vector2(22, 32), "%02d" % (room_id+1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("6d8799"))
 		draw_string(font, Vector2(size.x-64, size.y-22), NAMES[room_id], HORIZONTAL_ALIGNMENT_CENTER, 48, 13, ink)
 	if is_goal:
-		# 出口徽章：白底圆 + 绿环 + 爪印 + "出口"标签，一眼锁定。
-		var gp := Vector2(size.x-40, 40)
-		draw_circle(gp, 24, Color("f5fbfe"))
-		draw_arc(gp, 24, 0, TAU, 32, RSPalette.GREEN, 2.5, true)
+		# 出口标记：细线爪印环 + 门楣标签 + 房间外圈呼吸光环，路线不被遮挡。
+		var gp := Vector2(size.x-38, 38)
+		draw_arc(gp, 19, 0, TAU, 28, RSPalette.GREEN, 2, true)
 		_draw_paw(gp, RSPalette.GREEN)
 		if font:
-			draw_style_box(_cached_box(RSPalette.GREEN,6),Rect2(gp+Vector2(-26,28),Vector2(52,20)))
-			draw_string(font,gp+Vector2(-26,42),"出 口",HORIZONTAL_ALIGNMENT_CENTER,52,12,Color("f5fbfe"))
+			draw_style_box(_cached_box(RSPalette.GREEN,6),Rect2(Vector2(center.x-26,-9),Vector2(52,20)))
+			draw_string(font,Vector2(center.x-26,5),"出 口",HORIZONTAL_ALIGNMENT_CENTER,52,12,Color("f5fbfe"))
 		var goal_breath := 0.5 + 0.5*sin(_pulse*2.4)
-		draw_arc(center, 34 + goal_breath*5, 0, TAU, 48, Color(RSPalette.GREEN.r,RSPalette.GREEN.g,RSPalette.GREEN.b,0.22+0.18*goal_breath), 3, true)
+		draw_arc(center, size.x*0.5+3+goal_breath*4, 0, TAU, 48, Color(RSPalette.GREEN.r,RSPalette.GREEN.g,RSPalette.GREEN.b,0.30+0.20*goal_breath), 3, true)
 	if stamp_index >= 0:
-		# 遗物徽章：白底圆 + 橘环（未收集）/绿环（已收集）。
+		# 遗物标记：细线橘环（未收集）/绿环（已收集），呼吸光环同样画在房间外圈。
 		var sp := Vector2(size.x-36, 36)
 		var ring := RSPalette.GREEN if collected else RSPalette.CLAY
-		draw_circle(sp, 24, Color("f5fbfe"))
-		draw_arc(sp, 24, 0, TAU, 32, ring, 2.5, true)
+		draw_arc(sp, 19, 0, TAU, 28, ring, 2, true)
 		if not collected:
 			var item_breath := 0.5 + 0.5*sin(_pulse*2.4)
-			draw_arc(sp, 26 + item_breath*4, 0, TAU, 48, Color(RSPalette.CLAY.r,RSPalette.CLAY.g,RSPalette.CLAY.b,0.30+0.20*item_breath), 2, true)
-		_draw_stamp_item(sp, Color("f5fbfe"))
+			draw_arc(center, size.x*0.5+3+item_breath*4, 0, TAU, 48, Color(RSPalette.CLAY.r,RSPalette.CLAY.g,RSPalette.CLAY.b,0.30+0.20*item_breath), 2, true)
+		_draw_stamp_item(sp, base)
 	if action_kind != "":
 		var badge := center
 		if can_walk and can_slide:
