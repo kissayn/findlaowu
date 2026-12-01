@@ -661,32 +661,26 @@ func show_win() -> void:
 	if completed.size()==levels.size() and active_level()["id"]=="finale":
 		_show_ending()
 		return
-	var panel := _new_modal(Rect2(382,219,676,622))
+	var panel := _new_modal(Rect2(382,219,676,522))
 	var level: Dictionary = levels[level_index]
-	_label("寻找老吴 · 又近了一步",Rect2(56,46,564,24),13,RSPalette.GREEN,panel)
-	_label(level.get("win_title","找到出口了。"),Rect2(52,99,572,69),38,RSPalette.INK,panel,true)
-	_label(level.get("win_note",""),Rect2(56,179,564,35),18,RSPalette.MUTED,panel)
-	_label("%02d" % steps,Rect2(56,239,150,70),50,RSPalette.GREEN,panel,true)
-	_label("你的步数",Rect2(56,312,150,28),15,RSPalette.MUTED,panel)
-	var reference: int = int(level.get("optimal",level.get("ref",0)))
-	_label("%02d" % reference,Rect2(258,239,150,70),50,RSPalette.INK,panel,true)
-	_label("最短解法" if level.has("optimal") else "参考步数",Rect2(258,312,150,28),15,RSPalette.MUTED,panel)
-	_label("%02d / %02d" % [completed.size(),levels.size()],Rect2(453,238,180,48),28,RSPalette.INK,panel,true)
-	_label("已完成关卡",Rect2(453,292,170,28),15,RSPalette.MUTED,panel)
-	var star_text := "★★★" if _stars_for(level,steps) >= 3 else ("★★☆" if _stars_for(level,steps) == 2 else "★☆☆")
-	_label(star_text,Rect2(453,306,180,52),32,RSPalette.GOLD,panel,true)
-	_label("本关星级（按个人最好成绩结算）",Rect2(453,362,220,26),12,RSPalette.MUTED,panel)
+	_label("寻找老吴 · 又近了一步",Rect2(56,40,564,24),13,RSPalette.GREEN,panel)
+	_label(level.get("win_title","找到出口了。"),Rect2(52,86,572,56),34,RSPalette.INK,panel,true)
+	# 大星星居中。
+	var star_count: int = _stars_for(level,steps)
+	var star_text := "★★★" if star_count >= 3 else ("★★☆" if star_count == 2 else "★☆☆")
+	var star_label := _label(star_text,Rect2(56,166,564,104),56,RSPalette.GOLD,panel,true)
+	star_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var steps_label := _label("本关 %d 步 · %s %d 步" % [steps,"最短解法" if level.has("optimal") else "参考",int(level.get("optimal",level.get("ref",0)))],Rect2(56,276,564,30),16,RSPalette.MUTED,panel)
+	steps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# 老吴日记：完成这一关，写下新的一篇。
 	var card := Panel.new()
-	card.position = Vector2(56,394)
+	card.position = Vector2(56,322)
 	card.size = Vector2(564,96)
 	card.add_theme_stylebox_override("panel",RSPalette.box(Color("fbf0bd"),10,RSPalette.LINE,1))
 	panel.add_child(card)
 	_label("老吴日记 · 今天",Rect2(18,10,300,22),12,RSPalette.CLAY,card)
 	_label(String(level.get("diary","")),Rect2(18,34,528,56),13,RSPalette.INK,card).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	next_button = _button("翻开老吴日记  →",Rect2(56,506,564,57),open_levels,panel,true)
-	_button("再试一次",Rect2(56,576,140,40),restart,panel)
-	_button("撤销最后一步",Rect2(216,576,180,40),undo,panel)
+	next_button = _button("翻开老吴日记  →",Rect2(56,438,564,57),open_levels,panel,true)
 	next_button.grab_focus()
 
 ## ---- 老吴日记：完成的关卡变成便签纸贴在日记本里 ----
@@ -735,14 +729,16 @@ func open_levels() -> void:
 	_label("第一幕 · 井下水道",Rect2(72,184,600,28),15,RSPalette.GREEN,panel)
 	_label("第二幕 · 泵房之下",Rect2(752,184,600,28),15,RSPalette.GREEN,panel)
 	stage_buttons.clear()
-	var col := 0
-	var row := 0
 	for index in levels.size():
 		var level: Dictionary = levels[index]
 		var level_id: String = level["id"]
 		var done: bool = level_id in completed
 		var is_current: bool = index == level_index and not tutorial_mode
 		var page: int = int(level.get("act",1))-1
+		# 每页 6 张便签（2 列 × 3 行）；行号按页内序号计算，两页互不干扰。
+		var slot: int = index - 6*page
+		var col: int = slot % 2
+		var row: int = slot / 2
 		var note := _button("",Rect2(60+page*680+col*320,230+row*218,296,198),func(): load_level(index),panel,false)
 		# 便签纸样式：完成的关贴上写满字的便签，没完成的贴空白便签。
 		var sticky := Color("fbe2ba") if page == 1 else Color("fbf0bd")
@@ -773,10 +769,6 @@ func open_levels() -> void:
 			_note_label(note,Rect2(16,10,264,28),"%02d · %s"%[index+1,level["title"]],14,Color("9a917e"))
 			_note_label(note,Rect2(16,44,264,80),"（空白的一页）\n还没写到这里。点进去，把这一页补上。",12,Color("b0a692"))
 		stage_buttons.append(note)
-		col += 1
-		if col >= 2:
-			col = 0
-			row += 1
 
 func _arm_delete() -> void:
 	if not delete_armed:
