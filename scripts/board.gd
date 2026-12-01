@@ -15,6 +15,8 @@ var state: Dictionary
 var font: Font
 var hinted_room := -1
 var hinted_kind := ""
+var cat_mode := false      # 指挥模式：点击可达房间让老吴跑过去
+var cat_reach := {}        # 老吴当前可达的房间集合 {room_id: 来源}
 var motion := true
 var tweens: Array[Tween] = []
 var avatar: Avatar
@@ -55,6 +57,13 @@ func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, 
 		if tween.is_valid():
 			tween.kill()
 	tweens.clear()
+	# 切关时清掉上一关多余的房间贴图（尤其 4x4 → 3x3），否则旧房间会
+	# 带着旧的出口/遗物/机关标记、旧尺寸和旧位置叠在新棋盘上。
+	for stale_id in tiles.keys():
+		if int(stale_id) >= level["ports"].size():
+			var stale_tile: RSRoomTile = tiles[stale_id]
+			tiles.erase(stale_id)
+			stale_tile.queue_free()
 	var cells: Array = state["cells"]
 	gap = cells.find(-1)
 	drop_zone.size = Vector2(tile_size, tile_size)
@@ -109,14 +118,50 @@ func configure(p_level: Dictionary, p_state: Dictionary, animate: bool = false, 
 		tile.port_gates = {}
 		for g in level.get("gates", []):
 			if int(g["room"]) == room_id:
-				var need: String = String(g["need"])
-				tile.port_gates[int(g["dir"])] = {"need":need,"open":RSModel.gate_open(level,need,int(state["stamps"]))}
+				if g.has("plate"):
+					tile.port_gates[int(g["dir"])] = {"need":"","open":RSModel.plate_gate_open(level,int(g["plate"]),state)}
+				else:
+					var need: String = String(g["need"])
+					tile.port_gates[int(g["dir"])] = {"need":need,"open":RSModel.gate_open(level,need,int(state["stamps"]))}
+		# 人猫协作：压板 / 矮洞 / 老吴的位置。
+		tile.plate_index = -1
+		tile.plate_mode = ""
+		tile.plate_on = false
+		tile.plate_latched = false
+		tile.tunnel_dirs = []
+		tile.cat_here = false
+		tile.cat_marked = false
+		tile.cat_selectable = false
+		for i in level.get("plates", []).size():
+			var plate: Dictionary = level["plates"][i]
+			if int(plate["room"]) == room_id:
+				tile.plate_index = i
+				tile.plate_mode = String(plate.get("mode","latch"))
+				tile.plate_on = int(state.get("cat",-1)) == room_id
+				tile.plate_latched = (int(state.get("plates_latched",0)) & (1 << i)) != 0
+		for t in level.get("tunnels", []):
+			var other: int = int(t["b"]) if int(t["a"]) == room_id else (int(t["a"]) if int(t["b"]) == room_id else -1)
+			if other < 0:
+				continue
+			var my_pos: int = cells.find(room_id)
+			var other_pos: int = cells.find(other)
+			if my_pos < 0 or other_pos < 0:
+				continue
+			for d in 4:
+				if RSModel.neighbor(my_pos, d, grid_width) == other_pos and not tile.tunnel_dirs.has(d):
+					tile.tunnel_dirs.append(d)
+		if level.has("cat"):
+			tile.cat_here = int(state["cat"]) == room_id
+			tile.cat_selectable = tile.cat_here
+			tile.cat_marked = cat_mode and cat_reach.has(room_id) and not tile.cat_here
 		tile.dimmed = level.get("dim", false) and not visible_cells.has(index)
 		tile.hinted = hinted_room == room_id
 		tile.action_kind = ""
 		tile.can_walk = false
 		tile.can_slide = false
 		for action in RSModel.actions(level, state):
+			if action["kind"] == "cat_move":
+				continue
 			var source: int = action["to"] if action["kind"] == "walk" else action["from"]
 			if source == index:
 				if action["kind"] == "walk":

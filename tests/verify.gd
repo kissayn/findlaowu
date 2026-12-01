@@ -31,6 +31,10 @@ func _initialize() -> void:
 		check(sorted==expected,"Room identity and gap in level %d"%index)
 		check(initial["cells"][initial["player"]]>=0,"Player occupies a room")
 		check(not RSModel.won(level,initial),"Level doesn't start solved")
+		if level.has("cat"):
+			# 协作关：状态空间含猫与压板，通用求解器不适用——由 tests/coop_check.gd 单独验证。
+			print("PASS level %02d: %s, coop level verified separately (tests/coop_check.gd)"%[index+1,level["title"]])
+			continue
 		var solver: Variant = _make_solver(level)
 		solver.begin(level,initial)
 		while not solver.done:
@@ -86,7 +90,7 @@ func _initialize() -> void:
 	var slide := {"kind":"slide","from":8,"to":7}
 	var moved := RSModel.apply_action(closed_level,source,slide)
 	check(not {"kind":"walk","from":4,"to":7} in RSModel.actions(closed_level,moved),"Mismatched doors block walking")
-	# Reaching the exit before stamps must not finish a level.
+	# 遗物自愿收集：出口判定只看玩家位置。
 	var stamp_level: Dictionary = {}
 	for l in levels:
 		if not l.get("stamps",[]).is_empty():
@@ -94,9 +98,11 @@ func _initialize() -> void:
 			break
 	if stamp_level.is_empty():
 		stamp_level = levels[3]
+	# 遗物是自愿收集的：到达出口即使没有遗物也算通关；
+	# 但带锁的门仍会在行动层拦路（由 gate 用例单独验证）。
 	var uncollected := RSModel.initial(stamp_level)
 	uncollected["player"]=uncollected["cells"].find(stamp_level["goal"])
-	check(not RSModel.won(stamp_level,uncollected),"Exit requires every stamp")
+	check(RSModel.won(stamp_level,uncollected),"Reaching the exit wins even without stamps")
 	check(RSModel.neighbor(2,1)==-1,"Right boundary doesn't wrap to the next row")
 	check(RSModel.neighbor(0,0)==-1,"Top boundary enforced")
 	print("%d checks, %d failures"%[checks,failures])

@@ -22,6 +22,15 @@ var arrow := Vector2.ZERO
 var hinted := false
 var hint_pulse := 0.0
 var _pulse := 0.0
+# 人猫协作：矮洞 / 压板 / 老吴。
+var plate_index := -1
+var plate_mode := ""        # latch(踩过卡榫常开) / hold(踩住才开)
+var plate_on := false       # 老吴正站在压板上
+var plate_latched := false  # 卡榫压板已触发
+var tunnel_dirs: Array = [] # 与邻房之间有矮洞的方向
+var cat_here := false       # 老吴在这个房间
+var cat_marked := false     # 指挥模式下老吴可达的房间
+var cat_selectable := false # 点击这只猫进入指挥模式
 var ink := RSPalette.INK
 var muted := RSPalette.MUTED
 var font: Font
@@ -77,7 +86,7 @@ func update_actions() -> void:
 		slide_button.add_theme_stylebox_override("normal",_cached_box(Color("f5fbfe"),22,badge_color,2))
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 			slide_button.add_theme_color_override(key,badge_color)
-	# 悬浮提示：让"要去哪、要收什么、哪扇门锁着"一眼可查（昏暗的房间不剧透）。
+	# 悬浮提示：让"要去哪、要收什么、哪扇门锁着、猫能去哪"一眼可查（昏暗的房间不剧透）。
 	if not dimmed:
 		var tips := PackedStringArray()
 		if is_goal:
@@ -88,16 +97,30 @@ func update_actions() -> void:
 		for d in port_gates:
 			var g: Dictionary = port_gates[d]
 			if not bool(g["open"]):
-				var need_name: String = ITEM_NAMES.get(String(g["need"]),String(g["need"]))
-				tips.append("「%s」侧的门锁着，需要遗物：%s（去橘色标记的房间找）" % [["上","右","下","左"][d],need_name])
+				var need_name: String = String(g.get("need",""))
+				if need_name != "":
+					tips.append("「%s」侧的门锁着，需要遗物：%s（去橘色标记的房间找）" % [["上","右","下","左"][d],need_name])
+				else:
+					tips.append("「%s」侧的闸门关着——让老吴去踩压板打开" % [["上","右","下","左"][d]])
+		for d in tunnel_dirs:
+			tips.append("「%s」侧地面有个矮洞：不需要管口对齐，只有老吴能钻" % [["上","右","下","左"][d]])
+		if plate_index >= 0:
+			if plate_latched or plate_on:
+				tips.append("压板已被踩下：对应的闸门开着")
+			else:
+				tips.append("压板：老吴踩上后，%s" % ("闸门会一直开着" if plate_mode == "latch" else "闸门才打开（它一离开就关）"))
+		if cat_here:
+			tips.append("老吴在这里：%s" % ("再点一次退出指挥模式" if cat_marked else "点击它进入指挥模式"))
+		elif cat_marked:
+			tips.append("老吴能跑到这里：点击指挥它过去")
 		tooltip_text = "；".join(tips)
 	else:
 		tooltip_text = ""
 	queue_redraw()
 
 func _process(delta: float) -> void:
-	# 出口与未收集的遗物带轻微呼吸动画，静止画面里也能被注意到。
-	if is_goal or (stamp_index >= 0 and not collected):
+	# 出口、未收集的遗物、可指挥的老吴和未触发的压板带轻微呼吸动画。
+	if is_goal or (stamp_index >= 0 and not collected) or cat_selectable or (plate_index >= 0 and not plate_latched and not plate_on):
 		_pulse += delta
 		queue_redraw()
 
@@ -199,6 +222,32 @@ func _draw() -> void:
 					_draw_valve(door, RSModel.DIRS[d], String(port_valves[d]))
 		else:
 			draw_line(a, b, wall_col, 2, true)
+	# ---- 人猫协作元素 ----
+	# 矮洞：墙脚上的地面小洞，不需要管口对齐，只有老吴能钻。
+	for d in tunnel_dirs:
+		var hole := center + Vector2(RSModel.DIRS[d]) * (half - inset)
+		draw_circle(hole, 12, Color("2e3a44"))
+		draw_arc(hole, 12, 0, TAU, 24, Color("1a2228"), 2, true)
+		draw_circle(hole + Vector2(0, 4), 4, Color("55656f"))
+	# 压板：老吴踩上触发机关；踩住型离开就弹回。
+	if plate_index >= 0:
+		var pp := center + Vector2(0, size.y * 0.5 - 38)
+		var active: bool = plate_latched or plate_on
+		var pcol: Color = RSPalette.GREEN if active else RSPalette.CLAY
+		draw_circle(pp, 20, Color("f7fbf3"))
+		draw_arc(pp, 20, 0, TAU, 32, pcol, 2.5, true)
+		_draw_paw(pp, pcol)
+		if plate_on:
+			var on_breath := 0.5 + 0.5 * sin(_pulse * 2.4)
+			draw_arc(pp, 24 + on_breath * 3, 0, TAU, 32, Color(RSPalette.GREEN.r, RSPalette.GREEN.g, RSPalette.GREEN.b, 0.45 + 0.25 * on_breath), 2, true)
+	# 老吴：橘色小猫，蹲在它所在的房间里。
+	if cat_here:
+		var cp := center + Vector2(0, size.y * 0.5 - 38)
+		if plate_index < 0:
+			cp = Vector2(30, size.y - 44)
+		_draw_cat(cp)
+	elif cat_marked:
+		draw_style_box(_cached_box(Color.TRANSPARENT, 14, RSPalette.CLAY, 2), r.grow(-2))
 	_draw_furniture()
 	if font:
 		draw_string(font, Vector2(22, 32), "%02d" % (room_id+1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("6d8799"))
@@ -241,6 +290,21 @@ func _draw() -> void:
 		# 泵房之下：离旅人太远的房间沉进黑暗里，只留下轮廓。
 		draw_style_box(_cached_box(Color(0.03, 0.05, 0.08, 0.84), 14), r)
 		draw_style_box(_cached_box(Color.TRANSPARENT, 14, Color(0.55, 0.62, 0.70, 0.25), 1), r)
+
+## 老吴：橘色小团，耳朵尾巴一个不少；可指挥时带呼吸光环。
+func _draw_cat(p: Vector2) -> void:
+	var body := Color("e8954a")
+	var dark := Color("c1742f")
+	if cat_selectable:
+		var breath := 0.5 + 0.5 * sin(_pulse * 2.4)
+		draw_arc(p, 17 + breath * 3, 0, TAU, 32, Color(RSPalette.CLAY.r, RSPalette.CLAY.g, RSPalette.CLAY.b, 0.45 + 0.3 * breath), 2, true)
+	draw_arc(p + Vector2(14, 4), 8, PI * 0.55, PI * 1.45, 16, dark, 3.5, true)
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -7), p + Vector2(-7, -17), p + Vector2(-1, -10)]), body)
+	draw_colored_polygon(PackedVector2Array([p + Vector2(9, -7), p + Vector2(7, -17), p + Vector2(1, -10)]), body)
+	draw_circle(p, 12, body)
+	draw_circle(p + Vector2(-4, -3), 1.6, Color("3a2c1e"))
+	draw_circle(p + Vector2(4, -3), 1.6, Color("3a2c1e"))
+	draw_arc(p + Vector2(0, 3), 3.5, 0.3, PI - 0.3, 12, dark, 1.5, true)
 
 func _draw_paw(p: Vector2, color: Color) -> void:
 	# A cat's paw marks the room the traveller must reach.

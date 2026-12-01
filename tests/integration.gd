@@ -19,7 +19,8 @@ func run() -> void:
 	# Ending stories now play on fresh completions; mark them seen so the
 	# core interaction checks below exercise the plain win modal.
 	game.outro_seen = {"call":1,"move":1,"bell":1,"far":1,"detour":1,"deep":1,
-		"pump1":1,"valve1":1,"gate1":1,"echo":1,"flood":1,"finale":1}
+		"pump1":1,"valve1":1,"gate1":1,"echo":1,"flood":1,"finale":1,
+		"coop1":1,"coop2":1,"coop3":1}
 	root.add_child(game)
 	await process_frame
 	game.motion_on = false
@@ -60,6 +61,8 @@ func run() -> void:
 	check(game.undo_button.focus_mode==Control.FOCUS_ALL,"Closing modal restores keyboard access")
 	for index in game.levels.size():
 		game.load_level(index)
+		if game.levels[index].has("cat"):
+			continue
 		var solver: Variant = RSModel.GreedySolver.new() if RSModel.width_of(game.levels[index])>3 else RSModel.Solver.new()
 		solver.begin(game.levels[index],game.state)
 		while not solver.done:
@@ -74,6 +77,31 @@ func run() -> void:
 		game.restart()
 		check(game.steps==0 and int(game.state["stamps"])==0,"Restart clears collected stamps")
 		await process_frame
+	# 协作关：回放示范解法（可解性已由 tests/coop_check.gd 单独验证）。
+	var coop_demos := {
+		"coop1":[{"kind":"slide","from":8,"to":7},{"kind":"cat_move","to":0},
+			{"kind":"walk","from":6,"to":7},{"kind":"walk","from":7,"to":4},
+			{"kind":"walk","from":4,"to":1},{"kind":"walk","from":1,"to":2}],
+		"coop2":[{"kind":"slide","from":8,"to":7},{"kind":"cat_move","to":0},
+			{"kind":"walk","from":6,"to":7},{"kind":"walk","from":7,"to":4},
+			{"kind":"walk","from":4,"to":1},{"kind":"cat_move","to":3},
+			{"kind":"walk","from":1,"to":2}],
+		"coop3":[{"kind":"cat_move","to":14},{"kind":"walk","from":13,"to":9},
+			{"kind":"walk","from":9,"to":5},{"kind":"cat_move","to":8},
+			{"kind":"walk","from":5,"to":1},{"kind":"walk","from":1,"to":2},
+			{"kind":"walk","from":2,"to":3}],
+	}
+	for index in game.levels.size():
+		var coop_level: Dictionary = game.levels[index]
+		if not coop_level.has("cat"):
+			continue
+		game.load_level(index)
+		for action in coop_demos[coop_level["id"]]:
+			check(action in RSModel.actions(coop_level,game.state),"Coop %s action is legal"%coop_level["id"])
+			game.perform(action)
+		check(game.is_won,"Complete coop level %s through real scene methods"%coop_level["id"])
+		game.restart()
+		await process_frame
 	game.load_level(5)
 	game.request_hint()
 	var deadline := Time.get_ticks_msec()+10000
@@ -84,8 +112,20 @@ func run() -> void:
 	game.perform(game.hint_action)
 	check(game.hinted_room==-1 and game.hint_action.is_empty(),"Action clears stale hint")
 	game.open_levels()
-	check(game.stage_buttons.size()==12,"Level picker exposes every level")
+	check(game.stage_buttons.size()==15,"Level picker exposes every level")
 	game.close_modal()
+	await process_frame
+	# 4x4 关 → 3x3 协作关：上一关多余的房间贴图必须清干净，
+	# 否则旧出口/遗物标记会叠在新棋盘上出现两个出口。
+	game.load_level(11)
+	check(game.board.tiles.size()==game.levels[11]["ports"].size(),"4x4 board has one tile per room")
+	game.load_level(12)
+	check(game.board.tiles.size()==game.levels[12]["ports"].size(),"Switching to 3x3 coop clears stale tiles")
+	var only_one_exit := true
+	for room_id in game.board.tiles:
+		if int(room_id) >= game.levels[12]["ports"].size() or game.board.tiles[room_id].is_goal != (int(room_id)==int(game.levels[12]["goal"])):
+			only_one_exit = false
+	check(only_one_exit,"Only the current exit is marked after switching levels")
 	await process_frame
 	# Exercise keyboard routing while a room button owns focus.
 	game.load_level(0)

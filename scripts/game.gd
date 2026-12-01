@@ -34,6 +34,7 @@ var delete_armed := false
 var solver: Variant = null   # RSModel.Solver（3x3 精确）或 RSModel.GreedySolver（4x4 引导式）
 var hint_action: Dictionary = {}
 var hinted_room := -1
+var cat_mode := false   # 指挥模式：点击可达房间让老吴跑过去
 var _last_hint_percent := -1
 var feedback_left := 0.0
 var modal: Control
@@ -263,6 +264,7 @@ func load_level(index: int) -> void:
 	slides = 0
 	is_won = false
 	_clear_hint()
+	cat_mode = false
 	_refresh(false,true)
 	_save()
 
@@ -283,6 +285,8 @@ func _refresh(animate: bool = false, reset_avatar: bool = false) -> void:
 	board.motion = motion_on
 	board.hinted_room = hinted_room
 	board.hinted_kind = hint_action.get("kind","")
+	board.cat_mode = cat_mode and level.has("cat")
+	board.cat_reach = RSModel.cat_reachable(level,state) if level.has("cat") else {}
 	board.configure(level,state,animate,reset_avatar)
 	var stamp_count: int = level["stamps"].size()
 	if stamp_count == 0:
@@ -306,6 +310,23 @@ func _refresh(animate: bool = false, reset_avatar: bool = false) -> void:
 func on_room_pressed(room_id: int, slide_only: bool = false) -> void:
 	if modal != null or is_won:
 		return
+	# ---- 人猫协作：指挥老吴 ----
+	var level: Dictionary = active_level()
+	if level.has("cat") and not slide_only:
+		if room_id == int(state["cat"]):
+			cat_mode = not cat_mode
+			feedback("指挥模式%s：点击橙色描边的房间让老吴跑过去；再点一次老吴取消。" % ("开启" if cat_mode else "关闭"),7)
+			_refresh(false)
+			_play_tone(520,0.09,0.05)
+			return
+		if cat_mode:
+			var cat_action: Dictionary = {"kind":"cat_move","to":room_id}
+			if cat_action in RSModel.actions(level,state):
+				perform(cat_action)
+				return
+			feedback("老吴跑不到那里……搬房间给它修条路，或让它钻矮洞。",6)
+			_play_tone(220,0.07,0.045)
+			return
 	var index: int = state["cells"].find(room_id)
 	var available := RSModel.actions(active_level(),state)
 	# Clicking a room prefers walking. Its arrow and drag gesture always mean slide.
@@ -358,6 +379,7 @@ func perform(action: Dictionary) -> void:
 	_state_revision += 1
 	history.append({"state":state.duplicate(true),"steps":steps,"walks":walks,"slides":slides})
 	var old_stamps: int = state["stamps"]
+	var old_latched: int = int(state.get("plates_latched",0))
 	state = RSModel.apply_action(active_level(),state,action)
 	steps += 1
 	if action["kind"] == "walk":
@@ -370,6 +392,14 @@ func perform(action: Dictionary) -> void:
 		if expect != "" and action["kind"] == expect:
 			_tutorial_queue_advance(tutorial_step)
 	_clear_hint()
+	if action["kind"] == "cat_move":
+		if int(state.get("plates_latched",0)) & ~old_latched != 0:
+			feedback("咔哒——老吴踩下了压板，闸门开了。",8)
+		else:
+			feedback("老吴跑过去了。",5)
+		_refresh(false)
+		_play_tone(430,0.08,0.05)
+		return
 	if not tutorial_mode and level_index == 0 and action["kind"] == "slide" and action["to"] == 7 and state["cells"][7] == levels[0]["goal"]:
 		feedback("路接好了。现在点击脚印，走进出口。")
 	elif int(state["stamps"]) != old_stamps:
@@ -515,6 +545,10 @@ func on_hint_pressed() -> void:
 func request_hint() -> void:
 	if solver != null or is_won:
 		return
+	# 协作关：双角色状态空间对提示搜索太大，降级为口头建议。
+	if active_level().has("cat"):
+		feedback("这一关要一人一猫配合。分别想想两条路：主人要走哪儿，老吴先替你踩哪块压板。",10)
+		return
 	# 3x3 用精确广度优先；4x4 状态空间太大，改用启发式引导搜索。
 	if RSModel.width_of(active_level()) > 3:
 		solver = RSModel.GreedySolver.new()
@@ -588,6 +622,10 @@ func _input(event: InputEvent) -> void:
 			on_hint_pressed()
 		KEY_M:
 			toggle_sound()
+		KEY_G:
+			# 指挥老吴：协作关里按 G 等于点击老吴所在的房间。
+			if active_level().has("cat") and modal == null and not is_won:
+				on_room_pressed(int(state["cat"]))
 		KEY_ENTER, KEY_KP_ENTER:
 			var focused := get_viewport().gui_get_focus_owner()
 			if event.shift_pressed and focused is RSRoomTile:
@@ -714,34 +752,38 @@ func open_levels() -> void:
 	_button("重看新手引导",Rect2(1010,50,200,48),_replay_tutorial,panel)
 	var close := _button("合上日记",Rect2(1230,50,160,48),close_modal,panel)
 	close.grab_focus()
-	# 两页书页背景 + 中缝。
-	for page in 2:
+	# 三页书页背景 + 中缝：第一幕 / 第二幕 / 第三幕·一人一猫。
+	for page in 3:
 		var pg := Panel.new()
-		pg.position = Vector2(40+page*680,168)
-		pg.size = Vector2(680,724)
+		pg.position = Vector2(40+page*460,168)
+		pg.size = Vector2(440,724)
 		pg.add_theme_stylebox_override("panel",RSPalette.box(Color("f6efe2"),10,Color("e2d7c3"),1))
 		panel.add_child(pg)
-	var spine := ColorRect.new()
-	spine.color = Color("e2d7c3")
-	spine.position = Vector2(718,168)
-	spine.size = Vector2(4,724)
-	panel.add_child(spine)
-	_label("第一幕 · 井下水道",Rect2(72,184,600,28),15,RSPalette.GREEN,panel)
-	_label("第二幕 · 泵房之下",Rect2(752,184,600,28),15,RSPalette.GREEN,panel)
+	for spine_x in [488,948]:
+		var spine := ColorRect.new()
+		spine.color = Color("e2d7c3")
+		spine.position = Vector2(spine_x,168)
+		spine.size = Vector2(4,724)
+		panel.add_child(spine)
+	_label("第一幕 · 井下水道",Rect2(55,184,400,28),15,RSPalette.GREEN,panel)
+	_label("第二幕 · 泵房之下",Rect2(515,184,400,28),15,RSPalette.GREEN,panel)
+	_label("第三幕 · 一人一猫",Rect2(975,184,400,28),15,RSPalette.GREEN,panel)
 	stage_buttons.clear()
+	var slot_of_act := {1:0,2:0,3:0}
 	for index in levels.size():
 		var level: Dictionary = levels[index]
 		var level_id: String = level["id"]
 		var done: bool = level_id in completed
 		var is_current: bool = index == level_index and not tutorial_mode
-		var page: int = int(level.get("act",1))-1
-		# 每页 6 张便签（2 列 × 3 行）；行号按页内序号计算，两页互不干扰。
-		var slot: int = index - 6*page
+		var act: int = int(level.get("act",1))
+		# 每页 6 张便签（2 列 × 3 行）；序号按幕内计数，三页互不干扰。
+		var slot: int = slot_of_act[act]
+		slot_of_act[act] = slot + 1
 		var col: int = slot % 2
 		var row: int = slot / 2
-		var note := _button("",Rect2(60+page*680+col*320,230+row*218,296,198),func(): load_level(index),panel,false)
+		var note := _button("",Rect2(55+(act-1)*460+col*215,230+row*218,195,198),func(): load_level(index),panel,false)
 		# 便签纸样式：完成的关贴上写满字的便签，没完成的贴空白便签。
-		var sticky := Color("fbe2ba") if page == 1 else Color("fbf0bd")
+		var sticky := Color("fbe2ba") if act == 2 else Color("fbf0bd")
 		if done:
 			note.add_theme_stylebox_override("normal",RSPalette.box(sticky,10,RSPalette.CLAY if is_current else RSPalette.LINE,2 if is_current else 1))
 			note.add_theme_stylebox_override("hover",RSPalette.box(sticky.lightened(0.05),10,RSPalette.CLAY,1.5))
@@ -753,21 +795,21 @@ func open_levels() -> void:
 			note.add_theme_stylebox_override("pressed",RSPalette.box(Color("e7e0d2"),10,RSPalette.CLAY,1.5))
 		note.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 		note.rotation_degrees = -1.2 if index % 2 == 0 else 1.2
-		note.pivot_offset = Vector2(148.0,99.0)
+		note.pivot_offset = Vector2(97.5,99.0)
 		var best_steps: Variant = best.get(level_id)
 		if done:
 			var stars: int = _stars_for(level,int(best_steps))
 			var star_text := "★★★" if stars >= 3 else ("★★☆" if stars == 2 else "★☆☆")
-			_note_label(note,Rect2(16,10,190,28),"%02d · %s"%[index+1,level["title"]],14,RSPalette.INK)
-			_note_label(note,Rect2(180,8,100,32),star_text,20,RSPalette.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
-			_note_label(note,Rect2(16,44,264,146),String(level.get("diary","")),12,RSPalette.MUTED)
+			_note_label(note,Rect2(12,8,108,28),"%02d · %s"%[index+1,level["title"]],12,RSPalette.INK)
+			_note_label(note,Rect2(118,6,64,30),star_text,16,RSPalette.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+			_note_label(note,Rect2(12,38,172,150),String(level.get("diary","")),11,RSPalette.MUTED)
 			var tip: String = String(level.get("diary",""))
 			if best_steps != null:
 				tip += "\n个人最好 %d 步（参考 %d 步）" % [int(best_steps),int(level.get("optimal",level.get("ref",0)))]
 			note.tooltip_text = tip
 		else:
-			_note_label(note,Rect2(16,10,264,28),"%02d · %s"%[index+1,level["title"]],14,Color("9a917e"))
-			_note_label(note,Rect2(16,44,264,80),"（空白的一页）\n还没写到这里。点进去，把这一页补上。",12,Color("b0a692"))
+			_note_label(note,Rect2(12,8,176,28),"%02d · %s"%[index+1,level["title"]],12,Color("9a917e"))
+			_note_label(note,Rect2(12,38,172,80),"（空白的一页）\n还没写到这里。点进去，把这一页补上。",11,Color("b0a692"))
 		stage_buttons.append(note)
 
 func _arm_delete() -> void:
