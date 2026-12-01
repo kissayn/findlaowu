@@ -657,7 +657,8 @@ func show_win() -> void:
 		next_button.grab_focus()
 		return
 	# 全部通关时，结算弹窗让位给团圆结局页（重玩终章也一样）。
-	if completed.size()==levels.size():
+	# 团圆结局页只在通关终章时播放；重玩前面的关卡不剧透，走普通结算→日记本。
+	if completed.size()==levels.size() and active_level()["id"]=="finale":
 		_show_ending()
 		return
 	var panel := _new_modal(Rect2(382,219,676,622))
