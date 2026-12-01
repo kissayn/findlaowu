@@ -674,8 +674,8 @@ func show_win() -> void:
 	_label("%02d / %02d" % [completed.size(),levels.size()],Rect2(453,238,180,48),28,RSPalette.INK,panel,true)
 	_label("已完成关卡",Rect2(453,292,170,28),15,RSPalette.MUTED,panel)
 	var star_text := "★★★" if _stars_for(level,steps) >= 3 else ("★★☆" if _stars_for(level,steps) == 2 else "★☆☆")
-	_label(star_text,Rect2(453,318,180,40),26,RSPalette.GOLD,panel,true)
-	_label("本关星级（按个人最好成绩结算）",Rect2(453,356,200,28),12,RSPalette.MUTED,panel)
+	_label(star_text,Rect2(453,306,180,52),32,RSPalette.GOLD,panel,true)
+	_label("本关星级（按个人最好成绩结算）",Rect2(453,362,220,26),12,RSPalette.MUTED,panel)
 	# 老吴日记：完成这一关，写下新的一篇。
 	var card := Panel.new()
 	card.position = Vector2(56,394)
@@ -712,62 +712,71 @@ func _note_label(parent: Control, rect: Rect2, text: String, size: int, color: C
 	return l
 
 func open_levels() -> void:
-	var panel := _new_modal(Rect2(302,125,836,714))
-	_label("THE LITTLE HOUSE / 老吴日记",Rect2(42,31,600,30),13,RSPalette.GREEN,panel)
-	_label("日记本",Rect2(38,66,745,44),30,RSPalette.INK,panel,true)
-	_label("完成的关卡会写成便签贴在这里。点空白的便签，就是还没走到的路。",Rect2(42,120,748,26),13,RSPalette.MUTED,panel)
+	# 全屏日记本：左右两页书页，左页第一幕、右页第二幕，便签贴在页面上。
+	var panel := _new_modal(Rect2(0,0,1440,960))
+	_label("THE LITTLE HOUSE / 老吴日记",Rect2(60,30,600,26),13,RSPalette.GREEN,panel)
+	_label("日记本",Rect2(56,58,500,54),34,RSPalette.INK,panel,true)
+	_label("完成的关卡会写成便签贴在这里。点空白的便签，就是还没走到的路。",Rect2(60,120,760,26),14,RSPalette.MUTED,panel)
+	_button("重看新手引导",Rect2(1010,50,200,48),_replay_tutorial,panel)
+	var close := _button("合上日记",Rect2(1230,50,160,48),close_modal,panel)
+	close.grab_focus()
+	# 两页书页背景 + 中缝。
+	for page in 2:
+		var pg := Panel.new()
+		pg.position = Vector2(40+page*680,168)
+		pg.size = Vector2(680,724)
+		pg.add_theme_stylebox_override("panel",RSPalette.box(Color("f6efe2"),10,Color("e2d7c3"),1))
+		panel.add_child(pg)
+	var spine := ColorRect.new()
+	spine.color = Color("e2d7c3")
+	spine.position = Vector2(718,168)
+	spine.size = Vector2(4,724)
+	panel.add_child(spine)
+	_label("第一幕 · 井下水道",Rect2(72,184,600,28),15,RSPalette.GREEN,panel)
+	_label("第二幕 · 泵房之下",Rect2(752,184,600,28),15,RSPalette.GREEN,panel)
 	stage_buttons.clear()
-	var y := 166
-	var current_act := 0
 	var col := 0
+	var row := 0
 	for index in levels.size():
-		var act: int = int(levels[index].get("act",1))
-		if act != current_act:
-			current_act = act
-			_label("第一幕 · 井下水道" if act == 1 else "第二幕 · 泵房之下",Rect2(42,y,745,24),13,RSPalette.GREEN,panel)
-			y += 30
-			col = 0
 		var level: Dictionary = levels[index]
 		var level_id: String = level["id"]
 		var done: bool = level_id in completed
 		var is_current: bool = index == level_index and not tutorial_mode
-		var note := _button("",Rect2(42+col*261,y,249,84),func(): load_level(index),panel,false)
+		var page: int = int(level.get("act",1))-1
+		var note := _button("",Rect2(60+page*680+col*320,230+row*218,296,198),func(): load_level(index),panel,false)
 		# 便签纸样式：完成的关贴上写满字的便签，没完成的贴空白便签。
-		var sticky := Color("fbe2ba") if act == 2 else Color("fbf0bd")
+		var sticky := Color("fbe2ba") if page == 1 else Color("fbf0bd")
 		if done:
-			note.add_theme_stylebox_override("normal",RSPalette.box(sticky,8,RSPalette.CLAY if is_current else RSPalette.LINE,2 if is_current else 1))
-			note.add_theme_stylebox_override("hover",RSPalette.box(sticky.lightened(0.05),8,RSPalette.CLAY,1.5))
-			note.add_theme_stylebox_override("pressed",RSPalette.box(sticky.darkened(0.05),8,RSPalette.CLAY,1.5))
+			note.add_theme_stylebox_override("normal",RSPalette.box(sticky,10,RSPalette.CLAY if is_current else RSPalette.LINE,2 if is_current else 1))
+			note.add_theme_stylebox_override("hover",RSPalette.box(sticky.lightened(0.05),10,RSPalette.CLAY,1.5))
+			note.add_theme_stylebox_override("pressed",RSPalette.box(sticky.darkened(0.05),10,RSPalette.CLAY,1.5))
 		else:
 			var blank := Color("efe9dd")
-			note.add_theme_stylebox_override("normal",RSPalette.box(blank,8,RSPalette.CLAY if is_current else Color("d9d1c1"),2 if is_current else 1))
-			note.add_theme_stylebox_override("hover",RSPalette.box(Color("f5efe3"),8,RSPalette.CLAY,1.5))
-			note.add_theme_stylebox_override("pressed",RSPalette.box(Color("e7e0d2"),8,RSPalette.CLAY,1.5))
+			note.add_theme_stylebox_override("normal",RSPalette.box(blank,10,RSPalette.CLAY if is_current else Color("d9d1c1"),2 if is_current else 1))
+			note.add_theme_stylebox_override("hover",RSPalette.box(Color("f5efe3"),10,RSPalette.CLAY,1.5))
+			note.add_theme_stylebox_override("pressed",RSPalette.box(Color("e7e0d2"),10,RSPalette.CLAY,1.5))
 		note.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 		note.rotation_degrees = -1.2 if index % 2 == 0 else 1.2
-		note.pivot_offset = Vector2(124.5,42.0)
+		note.pivot_offset = Vector2(148.0,99.0)
 		var best_steps: Variant = best.get(level_id)
 		if done:
 			var stars: int = _stars_for(level,int(best_steps))
 			var star_text := "★★★" if stars >= 3 else ("★★☆" if stars == 2 else "★☆☆")
-			_note_label(note,Rect2(12,6,150,22),"%02d · %s"%[index+1,level["title"]],12,RSPalette.INK)
-			_note_label(note,Rect2(158,6,80,22),star_text,13,RSPalette.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
-			_note_label(note,Rect2(12,30,226,50),String(level.get("diary","")),10,RSPalette.MUTED)
+			_note_label(note,Rect2(16,10,190,28),"%02d · %s"%[index+1,level["title"]],14,RSPalette.INK)
+			_note_label(note,Rect2(180,8,100,32),star_text,20,RSPalette.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+			_note_label(note,Rect2(16,44,264,146),String(level.get("diary","")),12,RSPalette.MUTED)
 			var tip: String = String(level.get("diary",""))
 			if best_steps != null:
 				tip += "\n个人最好 %d 步（参考 %d 步）" % [int(best_steps),int(level.get("optimal",level.get("ref",0)))]
 			note.tooltip_text = tip
 		else:
-			_note_label(note,Rect2(12,8,150,22),"%02d · %s"%[index+1,level["title"]],12,Color("9a917e"))
-			_note_label(note,Rect2(12,34,226,42),"（空白的一页）\n还没写到这里。点进去，把这一页补上。",10,Color("b0a692"))
+			_note_label(note,Rect2(16,10,264,28),"%02d · %s"%[index+1,level["title"]],14,Color("9a917e"))
+			_note_label(note,Rect2(16,44,264,80),"（空白的一页）\n还没写到这里。点进去，把这一页补上。",12,Color("b0a692"))
 		stage_buttons.append(note)
 		col += 1
-		if col >= 3:
+		if col >= 2:
 			col = 0
-			y += 94
-	_button("重看新手引导",Rect2(42,y+4,240,48),_replay_tutorial,panel)
-	var close := _button("合上日记",Rect2(298,y+4,496,48),close_modal,panel)
-	close.grab_focus()
+			row += 1
 
 func _arm_delete() -> void:
 	if not delete_armed:
