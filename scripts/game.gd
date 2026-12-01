@@ -186,7 +186,7 @@ func _build_ui() -> void:
 	add_child(ui_root)
 	_label("寻找老吴",Rect2(112,47,260,59),40,RSPalette.INK,null,true)
 	_label("FIND LAOWU  /  井底的寻猫之旅",Rect2(114,104,420,26),13,RSPalette.MUTED)
-	_button("关卡手册  ↗",Rect2(981,66,140,48),open_levels)
+	_button("老吴日记  ↗",Rect2(981,66,140,48),open_levels)
 	help_button = _button("玩法  ?",Rect2(1133,66,112,48),open_help)
 	sound_button = _button("声音  开",Rect2(1257,66,119,48),toggle_sound)
 	sound_button.tooltip_text = "切换背景音乐与操作音效（M）"
@@ -293,7 +293,10 @@ func _refresh(animate: bool = false, reset_avatar: bool = false) -> void:
 		for i in stamp_count:
 			var what: String = RSRoomTile.ITEM_NAMES.get(stamp_items[i],"爪印") if stamp_items[i] != "" else RSRoomTile.NAMES[level["stamps"][i]]
 			labels.append(("✓  " if int(state["stamps"]) & (1<<i) else "○  ") + what + " · " + RSRoomTile.NAMES[level["stamps"][i]])
-		lbl_stamps.text = "   ".join(labels)+"\n走进有标记的房间，捡齐老吴留下的东西。"
+		if level.get("gates", []).is_empty():
+			lbl_stamps.text = "   ".join(labels)+"\n标记的房间里留着老吴的东西，想捡就捡——不捡也能通关。"
+		else:
+			lbl_stamps.text = "   ".join(labels)+"\n带锁的门需要对应遗物才能通过，缺的那件得先去取。"
 	if hinted_room < 0 and feedback_left <= 0:
 		lbl_feedback.text = "点击房间：能走就走，能搬就搬。两者都能时，点箭头或拖动来搬房。"
 	_update_hint_progress(true)
@@ -442,7 +445,7 @@ func _show_ending() -> void:
 			var item_name: String = RSRoomTile.ITEM_NAMES.get(item,item)
 			if not shelf.has(item_name):
 				shelf.append(item_name)
-	_label("一路捡到的：  " + " · ".join(shelf),Rect2(52,250,672,30),17,RSPalette.INK,panel)
+	_label("老吴一路上留下的（可在日记本重玩收集）：  " + " · ".join(shelf),Rect2(52,250,672,30),15,RSPalette.INK,panel)
 	var total := 0
 	for l in levels:
 		if best.has(l["id"]):
@@ -450,9 +453,9 @@ func _show_ending() -> void:
 	_label("%04d" % total,Rect2(52,306,220,70),46,RSPalette.GREEN,panel,true)
 	_label("全程步数\n（每关个人最好成绩之和）",Rect2(52,380,220,54),14,RSPalette.MUTED,panel)
 	_label("本关 %02d 步" % steps,Rect2(300,318,220,40),28,RSPalette.INK,panel,true)
-	_label("全部 %02d 关都通关了。所有关卡都能重玩，\n也可以在手册里逐关回顾剧情。",Rect2(300,374,430,54),15,RSPalette.MUTED,panel).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label("全部 %02d 关都通关了。所有关卡都能重玩，\n也可以在日记本里逐关回顾这段日记。",Rect2(300,374,430,54),15,RSPalette.MUTED,panel).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	next_button = _button("再走一遍  ·  从井口开始",Rect2(52,470,340,52),func(): load_level(0),panel,true)
-	_button("翻开关卡手册",Rect2(412,470,312,52),open_levels,panel)
+	_button("翻开老吴日记",Rect2(412,470,312,52),open_levels,panel)
 	next_button.grab_focus()
 
 func undo() -> void:
@@ -657,7 +660,7 @@ func show_win() -> void:
 	if completed.size()==levels.size():
 		_show_ending()
 		return
-	var panel := _new_modal(Rect2(382,219,676,522))
+	var panel := _new_modal(Rect2(382,219,676,622))
 	var level: Dictionary = levels[level_index]
 	_label("寻找老吴 · 又近了一步",Rect2(56,46,564,24),13,RSPalette.GREEN,panel)
 	_label(level.get("win_title","找到出口了。"),Rect2(52,99,572,69),38,RSPalette.INK,panel,true)
@@ -667,55 +670,102 @@ func show_win() -> void:
 	var reference: int = int(level.get("optimal",level.get("ref",0)))
 	_label("%02d" % reference,Rect2(258,239,150,70),50,RSPalette.INK,panel,true)
 	_label("最短解法" if level.has("optimal") else "参考步数",Rect2(258,312,150,28),15,RSPalette.MUTED,panel)
-	_label("%02d / %02d" % [completed.size(),levels.size()],Rect2(453,254,180,48),28,RSPalette.INK,panel,true)
-	_label("已完成关卡",Rect2(453,312,170,28),15,RSPalette.MUTED,panel)
-	var next_index := mini(level_index+1,levels.size()-1)
-	if level_index == levels.size()-1:
-		next_button = _button("翻开关卡手册  →",Rect2(56,393,564,57),open_levels,panel,true)
-	else:
-		next_button = _button("下一间  ·  %s  →" % levels[next_index]["title"],Rect2(56,393,564,57),func(): load_level(next_index),panel,true)
-	_button("再试一次",Rect2(56,460,140,40),restart,panel)
-	_button("撤销最后一步",Rect2(216,460,180,40),undo,panel)
+	_label("%02d / %02d" % [completed.size(),levels.size()],Rect2(453,238,180,48),28,RSPalette.INK,panel,true)
+	_label("已完成关卡",Rect2(453,292,170,28),15,RSPalette.MUTED,panel)
+	var star_text := "★★★" if _stars_for(level,steps) >= 3 else ("★★☆" if _stars_for(level,steps) == 2 else "★☆☆")
+	_label(star_text,Rect2(453,318,180,40),26,RSPalette.GOLD,panel,true)
+	_label("本关星级（按个人最好成绩结算）",Rect2(453,356,200,28),12,RSPalette.MUTED,panel)
+	# 老吴日记：完成这一关，写下新的一篇。
+	var card := Panel.new()
+	card.position = Vector2(56,394)
+	card.size = Vector2(564,96)
+	card.add_theme_stylebox_override("panel",RSPalette.box(Color("fbf0bd"),10,RSPalette.LINE,1))
+	panel.add_child(card)
+	_label("老吴日记 · 今天",Rect2(18,10,300,22),12,RSPalette.CLAY,card)
+	_label(String(level.get("diary","")),Rect2(18,34,528,56),13,RSPalette.INK,card).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	next_button = _button("翻开老吴日记  →",Rect2(56,506,564,57),open_levels,panel,true)
+	_button("再试一次",Rect2(56,576,140,40),restart,panel)
+	_button("撤销最后一步",Rect2(216,576,180,40),undo,panel)
 	next_button.grab_focus()
+
+## ---- 老吴日记：完成的关卡变成便签纸贴在日记本里 ----
+
+## 星级：达到参考步数 3 星，1.4 倍以内 2 星，其余 1 星。
+func _stars_for(level: Dictionary, steps_used: int) -> int:
+	var target: int = int(level.get("optimal",level.get("ref",steps_used)))
+	if steps_used <= target:
+		return 3
+	return 2 if steps_used <= int(ceil(target*1.4)) else 1
+
+func _note_label(parent: Control, rect: Rect2, text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l := Label.new()
+	l.position = rect.position
+	l.size = rect.size
+	l.text = text
+	l.horizontal_alignment = align
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size",size)
+	l.add_theme_color_override("font_color",color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	return l
 
 func open_levels() -> void:
 	var panel := _new_modal(Rect2(302,125,836,714))
-	_label("THE LITTLE HOUSE / 关卡手册",Rect2(42,31,600,30),13,RSPalette.GREEN,panel)
-	_label("每一间，都是一种新想法。",Rect2(38,78,745,55),32,RSPalette.INK,panel,true)
-	_label("可以直接挑选任何一关。完成记录会自动保存在这台电脑。",Rect2(42,148,748,30),15,RSPalette.MUTED,panel)
+	_label("THE LITTLE HOUSE / 老吴日记",Rect2(42,31,600,30),13,RSPalette.GREEN,panel)
+	_label("日记本",Rect2(38,66,745,44),30,RSPalette.INK,panel,true)
+	_label("完成的关卡会写成便签贴在这里。点空白的便签，就是还没走到的路。",Rect2(42,120,748,26),13,RSPalette.MUTED,panel)
 	stage_buttons.clear()
-	var y := 186
+	var y := 166
 	var current_act := 0
 	var col := 0
-	var row := 0
 	for index in levels.size():
 		var act: int = int(levels[index].get("act",1))
 		if act != current_act:
 			current_act = act
-			_label("第一幕 · 井下水道" if act == 1 else "第二幕 · 泵房之下",Rect2(42,y,745,26),13,RSPalette.GREEN,panel)
-			y += 32
+			_label("第一幕 · 井下水道" if act == 1 else "第二幕 · 泵房之下",Rect2(42,y,745,24),13,RSPalette.GREEN,panel)
+			y += 30
 			col = 0
-			row = 0
-		var level_id: String = levels[index]["id"]
-		var mark := "✓" if level_id in completed else "%02d" % (index+1)
-		var caption := "%s  %s" % [mark,levels[index]["title"]]
-		var button := _button(caption,Rect2(42+col*261,y+row*82,245,70),func(): load_level(index),panel,index==level_index)
-		var step_label := ""
-		if levels[index].has("optimal"):
-			step_label = "最短 %d 步" % int(levels[index]["optimal"])
+		var level: Dictionary = levels[index]
+		var level_id: String = level["id"]
+		var done: bool = level_id in completed
+		var is_current: bool = index == level_index and not tutorial_mode
+		var note := _button("",Rect2(42+col*261,y,249,84),func(): load_level(index),panel,false)
+		# 便签纸样式：完成的关贴上写满字的便签，没完成的贴空白便签。
+		var sticky := Color("fbe2ba") if act == 2 else Color("fbf0bd")
+		if done:
+			note.add_theme_stylebox_override("normal",RSPalette.box(sticky,8,RSPalette.CLAY if is_current else RSPalette.LINE,2 if is_current else 1))
+			note.add_theme_stylebox_override("hover",RSPalette.box(sticky.lightened(0.05),8,RSPalette.CLAY,1.5))
+			note.add_theme_stylebox_override("pressed",RSPalette.box(sticky.darkened(0.05),8,RSPalette.CLAY,1.5))
 		else:
-			step_label = "参考 %d 步" % int(levels[index].get("ref",0))
-		button.tooltip_text = "%s · %s" % [levels[index]["tag"],step_label]
-		if best.has(level_id):
-			button.tooltip_text += " · 个人最好 %d 步" % int(best[level_id])
-		stage_buttons.append(button)
+			var blank := Color("efe9dd")
+			note.add_theme_stylebox_override("normal",RSPalette.box(blank,8,RSPalette.CLAY if is_current else Color("d9d1c1"),2 if is_current else 1))
+			note.add_theme_stylebox_override("hover",RSPalette.box(Color("f5efe3"),8,RSPalette.CLAY,1.5))
+			note.add_theme_stylebox_override("pressed",RSPalette.box(Color("e7e0d2"),8,RSPalette.CLAY,1.5))
+		note.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+		note.rotation_degrees = -1.2 if index % 2 == 0 else 1.2
+		note.pivot_offset = Vector2(124.5,42.0)
+		var best_steps: Variant = best.get(level_id)
+		if done:
+			var stars: int = _stars_for(level,int(best_steps))
+			var star_text := "★★★" if stars >= 3 else ("★★☆" if stars == 2 else "★☆☆")
+			_note_label(note,Rect2(12,6,150,22),"%02d · %s"%[index+1,level["title"]],12,RSPalette.INK)
+			_note_label(note,Rect2(158,6,80,22),star_text,13,RSPalette.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+			_note_label(note,Rect2(12,30,226,50),String(level.get("diary","")),10,RSPalette.MUTED)
+			var tip: String = String(level.get("diary",""))
+			if best_steps != null:
+				tip += "\n个人最好 %d 步（参考 %d 步）" % [int(best_steps),int(level.get("optimal",level.get("ref",0)))]
+			note.tooltip_text = tip
+		else:
+			_note_label(note,Rect2(12,8,150,22),"%02d · %s"%[index+1,level["title"]],12,Color("9a917e"))
+			_note_label(note,Rect2(12,34,226,42),"（空白的一页）\n还没写到这里。点进去，把这一页补上。",10,Color("b0a692"))
+		stage_buttons.append(note)
 		col += 1
 		if col >= 3:
 			col = 0
-			row += 1
-	y += 2*82 + 12
-	_button("重看新手引导",Rect2(42,y,240,48),_replay_tutorial,panel)
-	var close := _button("回到小屋",Rect2(298,y,496,48),close_modal,panel)
+			y += 94
+	_button("重看新手引导",Rect2(42,y+4,240,48),_replay_tutorial,panel)
+	var close := _button("合上日记",Rect2(298,y+4,496,48),close_modal,panel)
 	close.grab_focus()
 
 func _arm_delete() -> void:
@@ -940,13 +990,13 @@ func _finish_tutorial() -> void:
 	_close_tutorial_popup()
 	_close_tutorial_banner()
 	_close_tutorial_overlay()
-	feedback("学会了吗？随时可以在关卡手册里重看这段引导。",8)
+	feedback("学会了吗？随时可以在老吴日记里重看这段引导。",8)
 
 ## 玩家主动跳过：直接进入第一关。
 func _skip_tutorial() -> void:
 	_cancel_tutorial(true)
 	load_level(0)
-	feedback("随时可以在关卡手册里重看新手引导。",8)
+	feedback("随时可以在老吴日记里重看新手引导。",8)
 
 ## 中途切换关卡等场合安静收尾；mark_seen 为 false 时还会再次出现。
 func _cancel_tutorial(mark_seen: bool) -> void:
